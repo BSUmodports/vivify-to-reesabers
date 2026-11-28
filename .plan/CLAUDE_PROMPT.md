@@ -18,7 +18,21 @@ Before editing code:
 
 Do not invent APIs, file paths, JSON keys, bundle formats, preset schemas, or runtime reload methods. Reesabers is closed source: use documented user-facing behavior and verified exported/imported fixtures, not imagined private APIs. Community editor/sample files are clues only. If an essential behavior is not supported by documented or experimentally verified behavior, explain the limitation and propose the safest compatible approach instead of faking it.
 
-## 2. Exact compatibility policy
+## 2.0.0.1 pre-release foundation and map source pipeline
+
+VTR must use all available map sources, not only the local Vivify bundle:
+
+1. The installed Vivify-Quest converted Android bundle is the primary local/runtime baseline.
+2. Retrieve and inspect the map's available BeatSaver download files as an additional source.
+3. If the map has a verified/linked GitHub repository, inspect it as an optional additional source. Many maps will not have one; absence is normal and must not block conversion.
+
+Merge available inputs into a validated per-map staging workspace. Keep source files isolated until validation, track source provenance and hashes for every asset, preserve original paths, and generate a manifest of selected, ignored, missing, and conflicting assets. Never blindly overwrite same-path files: compare content, metadata, platform target, and references, and report unresolved ambiguity. Use the Vivify-converted bundle for the Quest-ready representation when present; use BeatSaver files and the optional GitHub repository to fill in source assets or metadata missing from it. If BeatSaver is unavailable, continue from the installed bundle. If no GitHub link exists, skip that source normally. A failure in one source must not discard valid data from another.
+
+Validate archives and paths (including traversal, symlinks, decompression bombs, malformed archives, and size limits); use bounded downloads and safe cache keys. Never upload user map data externally or mutate installed maps/assets.
+
+**VTR 0.0.0.1** is an unreleased internal/pre-release foundation consisting of the headless map/asset inspection view and the base modified converter. It is not a replacement for the user-facing milestone sequence starting at 0.0.1. The headless view must inspect and report conversion inputs without launching Beat Saber, but must not claim that headless inspection proves in-game compatibility. The modified converter consumes the validated merged asset view and provenance manifest and emits structured diagnostics. Keep this foundation modular for the 0.0.1+ feature converters.
+
+## 3. Exact compatibility policy
 
 - VTR 0.0.1 through 0.4.x: **Beat Saber 1.40.8 only**.
 - VTR 0.5.0: **Beat Saber 1.40.8 and 1.45.3**. Keep 1.40.8 working; 1.45.3 is an additional target, not a replacement.
@@ -27,7 +41,7 @@ Do not invent APIs, file paths, JSON keys, bundle formats, preset schemas, or ru
 - Reesabers 0.4.0+ is the minimum dependency. This is not a VTR milestone. Reesabers is closed source; do not assume private APIs or source availability.
 - Never conflate VTR version, Beat Saber version, Vivify-Quest version, Reenotes version, or Reesabers version.
 
-## 3. VTR milestone order — preserve exactly
+## 4. VTR milestone order — preserve exactly
 
 - **0.0.1:** Custom saber model conversion and the complete foundation of the in-game menu/output preview.
 - **0.0.2:** Trail conversion.
@@ -39,7 +53,7 @@ Do not invent APIs, file paths, JSON keys, bundle formats, preset schemas, or ru
 
 Do not reorder, merge, or rename these milestones without explicit user approval.
 
-## 4. Required in-game menu
+## 5. Required in-game menu
 
 Build a dedicated VTR menu using Beat Saber-native mod-menu conventions and interaction patterns comparable to Better Song Search, Replay, and Graphics Tweaks. These are UI references; do not copy their code or assets. The menu must be usable in VR and must not feel like an unrelated desktop UI.
 
@@ -156,7 +170,7 @@ Both exports must:
 
 Before optimization, establish reproducible baselines for indexing time, conversion time, memory use, UI responsiveness, preview cost, and hot-apply time. Optimize allocations, redundant parsing, file I/O, duplicate asset work, UI-thread blocking, preview rebuilds, and caching/invalidation. Document measured improvements. Do not reduce output fidelity or add features in 0.3.0.
 
-## 11. Verification and test matrix
+## 12. Verification and test matrix
 
 Test:
 - Each feature converter with fixtures and malformed/missing assets.
@@ -174,7 +188,7 @@ Game compatibility matrix:
 
 Compilation is not sufficient proof. Verify behavior in the actual game and with the actual dependent mods. The selected Vivify-Quest repository is trail-b1az3r/vivify-quest. Its source includes custom-saber and note-visual runtime handling plus an on-device PC-to-Android AssetBundle converter. Verify the exact installed version and actual map-asset coverage before deciding whether VTR needs additional offline bundle parsing.
 
-## 12. Execution discipline
+## 13. Execution discipline
 
 - Work in small, reviewable changes that match the milestone.
 - Do not silently broaden scope or change the release plan.
