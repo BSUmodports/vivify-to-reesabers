@@ -8,13 +8,15 @@ Before editing code:
 
 1. Inspect the complete repository structure, current source, build configuration, dependencies, mod framework, existing UI patterns, tests, and CI.
 2. Identify the exact supported Beat Saber 1.40.8 integration points and current Vivify-Quest APIs/file formats.
-3. Inspect Reesabers source/API and verify the minimum supported dependency is Reesabers 0.4.0.
-4. Inspect Reenotes source/API and determine the actual supported input/output format for Vivify note conversion.
-5. Verify how the installed Vivify-Quest version and installed maps can be enumerated safely.
-6. Verify how a converted Reesabers saber can be applied/reloaded during the current game session without restarting Beat Saber.
-7. Record verified findings, uncertainties, and API/version constraints before implementing dependent features.
+3. Treat Reesabers as closed source. Read its public BeatLeader wiki documentation and inspect its documented preset/editor/import/export workflow. Confirm the minimum supported dependency is Reesabers 0.4.0.
+4. Inspect ReeSaber Studio and public ReeSabers preset repositories as secondary research sources. Compare their exported examples with files accepted by the real installed Quest ReeSabers 0.4.0+ version. Never treat community schemas/validators as authoritative.
+5. Resolve the exact meaning of **Reenotes** before VTR 0.2.0: ReeSabers 0.4.0 publicly documents Note and Bomb root types and a built-in ReeNote preset, but do not assume this is the user's intended target if a separate Reenotes project exists.
+6. Inspect the exact installed Vivify-Quest version. Its public repository README for the inspected revision says custom sabers and notes are missing and that Quest maps require Android bundles. Do not assume the runtime loads those features; determine whether VTR must parse the installed Android converter bundles itself.
+7. Verify how installed maps and converter bundles can be enumerated safely.
+8. Verify whether ReeSabers exposes a supported in-session preset refresh/apply path. Do not invent a hot-reload API. If no supported method can be verified, document the blocker and safest alternative.
+9. Record verified findings, uncertainties, version constraints, and evidence links before implementing dependent features.
 
-Do not invent APIs, file paths, JSON keys, bundle formats, preset schemas, or runtime reload methods. If an essential behavior is not supported by the actual APIs, explain the limitation and propose the safest compatible approach instead of faking it.
+Do not invent APIs, file paths, JSON keys, bundle formats, preset schemas, or runtime reload methods. Reesabers is closed source: use documented user-facing behavior and verified exported/imported fixtures, not imagined private APIs. Community editor/sample files are clues only. If an essential behavior is not supported by documented or experimentally verified behavior, explain the limitation and propose the safest compatible approach instead of faking it.
 
 ## 2. Exact compatibility policy
 
@@ -22,7 +24,7 @@ Do not invent APIs, file paths, JSON keys, bundle formats, preset schemas, or ru
 - VTR 0.5.0: **Beat Saber 1.40.8 and 1.45.3**. Keep 1.40.8 working; 1.45.3 is an additional target, not a replacement.
 - Do not claim support for other game versions.
 - Add a runtime version gate and isolate version-specific code behind adapters.
-- Reesabers 0.4.0+ is the minimum dependency. This is not a VTR milestone.
+- Reesabers 0.4.0+ is the minimum dependency. This is not a VTR milestone. Reesabers is closed source; do not assume private APIs or source availability.
 - Never conflate VTR version, Beat Saber version, Vivify-Quest version, Reenotes version, or Reesabers version.
 
 ## 3. VTR milestone order — preserve exactly
@@ -30,7 +32,7 @@ Do not invent APIs, file paths, JSON keys, bundle formats, preset schemas, or ru
 - **0.0.1:** Custom saber model conversion and the complete foundation of the in-game menu/output preview.
 - **0.0.2:** Trail conversion.
 - **0.1.0:** Shaders, animations, and saber colors.
-- **0.2.0:** Specifically **Vivify Notes → Reenotes** conversion. Do not describe this as generic note support or as a Reesabers feature.
+- **0.2.0:** Specifically **Vivify Notes → Reenotes** conversion. Resolve whether this target is a separate Reenotes project or ReeSabers 0.4.0+'s documented Note/Bomb roots and built-in ReeNote preset; do not silently conflate them.
 - **0.3.0:** **Optimization only.** No new conversion features, export modes, or game-version support in this milestone. Profile and optimize existing behavior without changing output correctness.
 - **0.4.0:** Exporting, including two distinct export types: **Color** and **Original**. Color export can use user-customized colors or colors originally present/used by the source map. Original export preserves the original-style appearance without VTR's custom color overrides.
 - **0.5.0:** Add Beat Saber **1.45.3** support while retaining Beat Saber **1.40.8** support.
@@ -92,19 +94,19 @@ The flow is:
 8. Let the user try/apply the saber in the same game session without restarting Beat Saber.
 9. In VTR 0.4.0+, optionally export Color and/or Original variants.
 
-Use supported Reesabers runtime APIs for applying/reloading. If no safe hot-reload API exists, investigate a safe in-session alternative and document the exact limitation. Do not advertise restartless try-on until it has been proven in-game. Preserve the previous active saber and restore it if applying the new one fails.
+Reesabers is closed source. Use only a documented or experimentally verified supported import/apply/refresh path. Public documentation describes presets and preview, but that alone does not prove a Quest runtime hot-reload API exists. If no safe in-session refresh path can be verified, document the blocker and do not claim restartless try-on until proven in-game. Preserve the previous active saber and restore it if applying the new one fails.
 
 ## 6. Conversion scope
 
 - 0.0.1: supported custom saber models.
 - 0.0.2: trails and trail properties.
 - 0.1.0: shaders/materials, animations, and saber color data.
-- 0.2.0: Vivify note content into Reenotes, using Reenotes' real format/API.
+- 0.2.0: Vivify note content into the verified Reenotes target. Public ReeSabers 0.4.0 material documents Note/Bomb root types and a ReeNote preset; determine whether this is what the user means before implementing.
 - 0.3.0: optimize only; no feature expansion.
 - 0.4.0: Color and Original exports. Color can use custom user colors or source-map colors originally present/used. Original must not accidentally inherit VTR color overrides.
 - 0.5.0: add 1.45.3 adapter while preserving 1.40.8.
 
-Keep the Vivify-to-Reenotes conversion path independent from the Reesabers saber-preset path. A note conversion failure must not invalidate a working saber conversion.
+Keep note conversion failure-isolated from saber conversion. If the verified Reenotes target is ReeSabers' own Note/Bomb preset system, it shares the ReeSabers output adapter but must remain a separate conversion job/root type; if it is a separate mod, use a separate adapter.
 
 ## 7. Safety and data integrity
 
@@ -158,8 +160,8 @@ Before optimization, establish reproducible baselines for indexing time, convers
 
 Test:
 - Each feature converter with fixtures and malformed/missing assets.
-- Reesabers 0.4.0+ preset validation and actual in-game loading.
-- Vivify note conversion against Reenotes' actual supported format and in-game behavior.
+- Reesabers 0.4.0+ preset validation and actual in-game loading. Use public docs, community examples, and ReeSaber Studio as research aids, but the real Quest plugin is the final compatibility check.
+- Vivify note conversion against the confirmed Reenotes target's actual supported format and in-game behavior. Test Note/Bomb roots and ReeNote only if the target is confirmed to be ReeSabers.
 - All menu columns, version/update states, progress placement, errors, map indexing, Vivify version label, and output preview.
 - Restartless live application and rollback after failure.
 - Color and Original export from the same map, including source-map colors and user-customized colors.
@@ -170,7 +172,7 @@ Game compatibility matrix:
 - VTR 0.0.1–0.4.x: 1.40.8 only.
 - VTR 0.5.0: 1.40.8 and 1.45.3.
 
-Compilation is not sufficient proof. Verify behavior in the actual game and with the actual dependent mods.
+Compilation is not sufficient proof. Verify behavior in the actual game and with the actual dependent mods. The public Vivify-Quest README currently reports custom saber/note support missing for its documented revision; verify the exact version being targeted and independently parse Android bundles if runtime support is absent.
 
 ## 12. Execution discipline
 
