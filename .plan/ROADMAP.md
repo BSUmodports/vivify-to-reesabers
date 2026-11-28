@@ -49,9 +49,11 @@ The public ReeSabers 0.4.0 announcement documents **Note** and **Bomb** root typ
 
 ## 3. Multi-source map acquisition and converter foundation
 
+**Hard requirement: VTR is an on-device Quest application. All discovery, acquisition orchestration, archive extraction, parsing, asset inspection, source merging, conflict resolution, conversion, validation, preview-data generation, caching, and export processing MUST execute locally on the Quest.** There is no cloud converter, remote worker, PC companion converter, or server-side asset processing. The Quest may make ordinary HTTPS requests to download a map archive or source files from BeatSaver and an optional linked GitHub repository; those services are download sources only. Downloaded bytes are processed only after they reach the device. No map files, bundles, extracted assets, or conversion data may be uploaded.
+
 VTR must build each map's conversion input from every relevant source that is available. Do not treat the installed Vivify bundle as the only possible source of map assets.
 
-### Required source inputs
+### Required source inputs (all consumed and processed on Quest)
 
 1. **Installed Vivify converted bundle (primary local source):** discover and read the Android/Quest-ready bundle produced or used by the user's installed Vivify-Quest setup. Reuse the converted bundle as the local baseline because it reflects the bundle Vivify can load on Quest. Never modify the original bundle in place.
 2. **BeatSaver map files (additional source):** retrieve the map's available downloadable files using its BeatSaver identity/metadata when available. Inspect the package for source assets, map metadata, custom-saber references, converter bundles, and files absent from the local converted bundle. Do not assume every map has every file or that BeatSaver's package contains the original authoring project.
@@ -60,23 +62,23 @@ VTR must build each map's conversion input from every relevant source that is av
 ### Source resolution and merge rules
 
 - Treat the three inputs as complementary sources, not mutually exclusive alternatives. Use all sources that are available for the selected map.
-- Build a per-map staging workspace. Keep each source's files isolated until they have been validated and indexed.
+- Build a per-map staging workspace in VTR's app-private storage on the Quest. Keep each source's files isolated until they have been validated and indexed.
 - Record provenance for every discovered asset: source kind, source URL or local origin, map/version identity, original relative path, content hash, and selected/ignored/conflicting status.
 - Prefer the installed Vivify-converted bundle for the exact Quest-ready runtime representation when it contains the required asset. Use BeatSaver files to recover additional source assets and references that the converted bundle omits. Use a linked GitHub repository for additional authoring/source files when available and relevant.
 - Do not blindly overwrite same-path files. Compare hashes, metadata, references, and platform/build target. Resolve conflicts deterministically and report ambiguous conflicts rather than silently choosing an arbitrary copy.
 - Preserve original paths and maintain a manifest mapping source paths to normalized staging paths and final converted outputs.
-- Validate all downloaded archives and paths against traversal, symlink, decompression-bomb, oversized-file, and malformed-archive risks. Enforce bounded download sizes/timeouts and clean up incomplete downloads.
-- Cache source downloads by stable map/version identity and content hash. Revalidate cache metadata; do not reuse stale files for a different map revision.
+- Validate all downloaded archives and paths locally on the Quest against traversal, symlink, decompression-bomb, oversized-file, and malformed-archive risks. Enforce bounded download sizes/timeouts and clean up incomplete downloads.
+- Cache source downloads and all intermediate conversion artifacts locally on the Quest by stable map/version identity and content hash. Revalidate cache metadata; do not reuse stale files for a different map revision.
 - If BeatSaver is unavailable or has no downloadable file, continue with the installed bundle. If no GitHub repository is linked, skip that source without treating it as an error. If one source fails, preserve usable data from the others and show a partial-source warning.
 - Never upload user maps or extracted assets to an external service. Never modify, move, rename, or delete the user's installed source maps or Vivify files.
-- The final converter must receive a validated, merged asset view plus its provenance manifest, not an untracked pile of files.
+- The final on-device converter must receive a validated, merged asset view plus its provenance manifest, not an untracked pile of files. Conversion must continue to work offline from cached/local inputs; internet is needed only to fetch sources that are not already present.
 
 ### VTR 0.0.0.1 — Unreleased headless-view and modified-converter foundation
 
 This is an **unreleased internal/pre-release baseline**, not a replacement for the published milestone sequence beginning at VTR 0.0.1.
 
-- Establish the headless map/asset inspection view and the base modified converter that later VTR conversion milestones build on.
-- Implement the multi-source acquisition/staging/manifest pipeline above.
+- Establish the headless map/asset inspection view and the base modified converter that later VTR conversion milestones build on. Both execute on the Quest; 'headless' means without launching Beat Saber or requiring the final in-game UI, not running on a server or PC.
+- Implement the multi-source acquisition/staging/manifest pipeline above entirely on-device. Network code may only download source files; it must not submit assets to a remote conversion API.
 - Keep the headless view independent of the in-game three-column UI; it is a development/inspection foundation and must not be mistaken for the final in-game menu.
 - The modified converter should accept the merged validated asset view, preserve source provenance, and expose structured diagnostics for missing, unsupported, duplicate, and conflicting assets.
 - Provide a repeatable way to inspect a map's discovered files and conversion inputs without launching Beat Saber. Do not claim that headless inspection proves runtime compatibility.
