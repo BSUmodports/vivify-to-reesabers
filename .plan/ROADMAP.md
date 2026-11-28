@@ -294,7 +294,7 @@ Use a three-column layout: left controls, middle map selection/actions, right ou
 - Closing and reopening the menu must not discard a completed conversion or corrupt an in-progress operation.
 - The UI must handle no Vivify installation, no eligible maps, no selected map, missing Reesabers, old Reesabers, unsupported game version, and failed scans gracefully.
 
-## 6. Conversion and runtime architecture
+## 7. Conversion and runtime architecture
 
 Use modular components, adapted to the repository's actual language and framework:
 
@@ -343,7 +343,7 @@ In-session apply (no game restart)
 VTR 0.4.0+ optional Color / Original export
 ```
 
-## 7. Safety, correctness, and implementation rules
+## 8. Safety, correctness, and implementation rules
 
 - Inspect the actual repository, build system, target game APIs, Vivify-Quest interfaces, the verified Reenotes target, and public Reesabers 0.4.0+ documentation/import/export behavior before implementing. Reesabers is closed source; do not plan around source access.
 - Do not guess class names, JSON keys, file paths, bundle layouts, preset schemas, or runtime reload methods. Derive tentative format knowledge from versioned exported fixtures and confirm it with the real ReeSabers application.
