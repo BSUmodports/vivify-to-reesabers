@@ -2,7 +2,7 @@
 
 > **Planning document only.** This roadmap describes the intended product and implementation sequence. Claude (or another coding agent) will implement it later. Do not treat this document as permission to start implementation.
 >
-> **Project goal:** Build a Beat Saber mod that uses the user's existing Vivify installation and converts eligible, already-installed Vivify maps that use custom sabers into installable Reesabers **0.4.0+ presets**.
+> **Project goal:** Build a Beat Saber mod that uses the user's existing Vivify installation and converts eligible, already-installed Vivify maps that use custom sabers into installable Reesabers presets, targeting **Reesabers version 0.4.0 or newer**.
 
 ## 1. Product overview
 
@@ -25,7 +25,7 @@ The tool is a **converter and installer**, not a replacement for Vivify. Vivify 
 - Do not modify, move, rename, or delete original map files or Vivify assets.
 - Only offer maps that can be positively associated with installed Vivify content. Clearly explain why a map is unsupported or only partially convertible.
 - Detect custom-saber usage rather than assuming every Vivify map contains a custom saber.
-- Target Reesabers **0.4.0 and newer**. Verify the actual installed Reesabers version and supported preset schema at runtime; do not assume undocumented formats.
+- **Minimum dependency:** Reesabers **0.4.0**. Support Reesabers 0.4.0 and newer; detect the installed version and use its supported preset schema. Reesabers 0.4.0 is a compatibility requirement, not a project milestone.
 - Generate presets in Reesabers' native, supported format. Do not invent a parallel preset format.
 - Make conversion repeatable and safe: converting the same map twice must not create duplicate or conflicting installs.
 - Keep conversion, validation, and installation as distinct steps so a failed conversion cannot leave a partially installed preset.
@@ -166,9 +166,9 @@ The version labels below are **project milestones**, not a claim that these are 
 - The mod remains usable when optional features or dependencies are unavailable.
 - Compatibility is reported accurately and unsupported combinations fail gracefully.
 
-### 0.4.0+ — Reesabers preset integration and release
+### Final integration and release — no project version assigned
 
-**Goal:** Deliver the complete user-facing workflow using the Reesabers 0.4.0+ preset system.
+**Goal:** Deliver the complete user-facing workflow using the Reesabers 0.4.0+ preset system. Reesabers 0.4.0 is the minimum supported dependency version; this section does not define a 0.4.0 project milestone.
 
 - Confirm the exact Reesabers 0.4.0+ preset schema, validation rules, installation API, and preset discovery behavior from its actual source/documentation.
 - Generate native presets accepted by Reesabers; do not rely on private implementation details if a public API exists.
@@ -181,7 +181,7 @@ The version labels below are **project milestones**, not a claim that these are 
 - Document supported features, limitations, dependencies, and compatibility.
 
 **Release acceptance criteria**
-- The complete flow works: select installed Vivify map → inspect detected content → convert → validate → install as a Reesabers 0.4.0+ preset.
+- The complete flow works: select installed Vivify map → inspect detected content → convert → validate → install as a preset compatible with Reesabers 0.4.0+.
 - The installed preset is recognized and loaded by Reesabers without manual file editing.
 - Repeated conversion/update and uninstall are safe.
 - No source map or unrelated preset is modified.
