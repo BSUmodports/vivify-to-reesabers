@@ -11,7 +11,7 @@ Before editing code:
 3. Treat Reesabers as closed source. Read its public BeatLeader wiki documentation and inspect its documented preset/editor/import/export workflow. Confirm the minimum supported dependency is Reesabers 0.4.0.
 4. Inspect ReeSaber Studio and public ReeSabers preset repositories as secondary research sources. Compare their exported examples with files accepted by the real installed Quest ReeSabers 0.4.0+ version. Never treat community schemas/validators as authoritative.
 5. Resolve the exact meaning of **Reenotes** before VTR 0.2.0: ReeSabers 0.4.0 publicly documents Note and Bomb root types and a built-in ReeNote preset, but do not assume this is the user's intended target if a separate Reenotes project exists.
-6. Inspect the exact installed Vivify-Quest version. Its public repository README for the inspected revision says custom sabers and notes are missing and that Quest maps require Android bundles. Do not assume the runtime loads those features; determine whether VTR must parse the installed Android converter bundles itself.
+6. Inspect the exact installed Vivify-Quest version. Use the exact repository https://github.com/trail-b1az3r/vivify-quest, not another Vivify fork. Its current source/mod metadata (0.16.7 at the time of research) describes fixes for custom sabers, invisible notes and arcs, and includes runtime hooks for saber models, note prefabs, and visual replacement. Inspect those actual code paths and the installed version to determine precisely which map-authored content is available to VTR; do not infer universal support from the feature labels.
 7. Verify how installed maps and converter bundles can be enumerated safely.
 8. Verify whether ReeSabers exposes a supported in-session preset refresh/apply path. Do not invent a hot-reload API. If no supported method can be verified, document the blocker and safest alternative.
 9. Record verified findings, uncertainties, version constraints, and evidence links before implementing dependent features.
@@ -172,7 +172,7 @@ Game compatibility matrix:
 - VTR 0.0.1–0.4.x: 1.40.8 only.
 - VTR 0.5.0: 1.40.8 and 1.45.3.
 
-Compilation is not sufficient proof. Verify behavior in the actual game and with the actual dependent mods. The public Vivify-Quest README currently reports custom saber/note support missing for its documented revision; verify the exact version being targeted and independently parse Android bundles if runtime support is absent.
+Compilation is not sufficient proof. Verify behavior in the actual game and with the actual dependent mods. The selected Vivify-Quest repository is trail-b1az3r/vivify-quest. Its source includes custom-saber and note-visual runtime handling plus an on-device PC-to-Android AssetBundle converter. Verify the exact installed version and actual map-asset coverage before deciding whether VTR needs additional offline bundle parsing.
 
 ## 12. Execution discipline
 
