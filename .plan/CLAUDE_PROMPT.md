@@ -18,7 +18,7 @@ Before editing code:
 
 Do not invent APIs, file paths, JSON keys, bundle formats, preset schemas, or runtime reload methods. Reesabers is closed source: use documented user-facing behavior and verified exported/imported fixtures, not imagined private APIs. Community editor/sample files are clues only. If an essential behavior is not supported by documented or experimentally verified behavior, explain the limitation and propose the safest compatible approach instead of faking it.
 
-## 2.0.0.1 pre-release foundation and map source pipeline
+## 2. Unreleased VTR 0.0.0.1 foundation and map source pipeline
 
 VTR must use all available map sources, not only the local Vivify bundle:
 
@@ -92,7 +92,7 @@ Use a three-column layout:
 - Preserve completed work when the menu closes/reopens.
 - Use normal VR/controller navigation and readable sizing.
 
-## 5. Core product behavior
+## 6. Core product behavior
 
 VTR must use the player's existing Vivify-Quest installation and local maps. The user should not need to download maps again.
 
@@ -110,7 +110,7 @@ The flow is:
 
 Reesabers is closed source. Use only a documented or experimentally verified supported import/apply/refresh path. Public documentation describes presets and preview, but that alone does not prove a Quest runtime hot-reload API exists. If no safe in-session refresh path can be verified, document the blocker and do not claim restartless try-on until proven in-game. Preserve the previous active saber and restore it if applying the new one fails.
 
-## 6. Conversion scope
+## 7. Conversion scope
 
 - 0.0.1: supported custom saber models.
 - 0.0.2: trails and trail properties.
@@ -122,7 +122,7 @@ Reesabers is closed source. Use only a documented or experimentally verified sup
 
 Keep note conversion failure-isolated from saber conversion. If the verified Reenotes target is ReeSabers' own Note/Bomb preset system, it shares the ReeSabers output adapter but must remain a separate conversion job/root type; if it is a separate mod, use a separate adapter.
 
-## 7. Safety and data integrity
+## 8. Safety and data integrity
 
 - Never modify, move, rename, or delete original Vivify maps or assets.
 - Treat map metadata and bundle paths as untrusted.
@@ -137,7 +137,7 @@ Keep note conversion failure-isolated from saber conversion. If the verified Ree
 - A failed conversion or hot apply must not leave partial output or a broken active saber.
 - Report converted, approximated, skipped, and unsupported properties honestly.
 
-## 8. Output preview and metrics
+## 9. Output preview and metrics
 
 Calculate statistics from the actual converted output, not source guesses:
 - Shader count: count unique/used shader or material shader references according to a documented definition.
@@ -145,7 +145,7 @@ Calculate statistics from the actual converted output, not source guesses:
 - Estimated FPS: create a transparent heuristic based on measurable output properties and target hardware/runtime assumptions. State that it is an estimate, not a benchmark. If the estimate cannot be made responsibly, show N/A.
 - 3D preview: use a safe preview scene/renderer, slowly rotate the model, and avoid changing live gameplay state just to render the preview.
 
-## 9. Export behavior in VTR 0.4.0
+## 10. Export behavior in VTR 0.4.0
 
 Implement two separate export variants:
 
@@ -166,7 +166,7 @@ Both exports must:
 - Avoid overwriting each other or unrelated presets.
 - Be usable without restarting the game; exporting is not required for live try-on.
 
-## 10. Optimization-only milestone 0.3.0
+## 11. Optimization-only milestone 0.3.0
 
 Before optimization, establish reproducible baselines for indexing time, conversion time, memory use, UI responsiveness, preview cost, and hot-apply time. Optimize allocations, redundant parsing, file I/O, duplicate asset work, UI-thread blocking, preview rebuilds, and caching/invalidation. Document measured improvements. Do not reduce output fidelity or add features in 0.3.0.
 
