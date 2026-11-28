@@ -1,0 +1,186 @@
+# Claude Implementation Prompt — VTR (Vivify to Reesabers)
+
+You are the coding agent responsible for implementing VTR in this repository. Read `.plan/ROADMAP.md` completely before making changes. Treat that roadmap as the authoritative product and release specification. This prompt restates the critical requirements and adds execution guidance.
+
+## 1. First: inspect, do not assume
+
+Before editing code:
+
+1. Inspect the complete repository structure, current source, build configuration, dependencies, mod framework, existing UI patterns, tests, and CI.
+2. Identify the exact supported Beat Saber 1.40.8 integration points and current Vivify-Quest APIs/file formats.
+3. Inspect Reesabers source/API and verify the minimum supported dependency is Reesabers 0.4.0.
+4. Inspect Reenotes source/API and determine the actual supported input/output format for Vivify note conversion.
+5. Verify how the installed Vivify-Quest version and installed maps can be enumerated safely.
+6. Verify how a converted Reesabers saber can be applied/reloaded during the current game session without restarting Beat Saber.
+7. Record verified findings, uncertainties, and API/version constraints before implementing dependent features.
+
+Do not invent APIs, file paths, JSON keys, bundle formats, preset schemas, or runtime reload methods. If an essential behavior is not supported by the actual APIs, explain the limitation and propose the safest compatible approach instead of faking it.
+
+## 2. Exact compatibility policy
+
+- VTR 0.0.1 through 0.4.x: **Beat Saber 1.40.8 only**.
+- VTR 0.5.0: **Beat Saber 1.40.8 and 1.45.3**. Keep 1.40.8 working; 1.45.3 is an additional target, not a replacement.
+- Do not claim support for other game versions.
+- Add a runtime version gate and isolate version-specific code behind adapters.
+- Reesabers 0.4.0+ is the minimum dependency. This is not a VTR milestone.
+- Never conflate VTR version, Beat Saber version, Vivify-Quest version, Reenotes version, or Reesabers version.
+
+## 3. VTR milestone order — preserve exactly
+
+- **0.0.1:** Custom saber model conversion and the complete foundation of the in-game menu/output preview.
+- **0.0.2:** Trail conversion.
+- **0.1.0:** Shaders, animations, and saber colors.
+- **0.2.0:** Specifically **Vivify Notes → Reenotes** conversion. Do not describe this as generic note support or as a Reesabers feature.
+- **0.3.0:** **Optimization only.** No new conversion features, export modes, or game-version support in this milestone. Profile and optimize existing behavior without changing output correctness.
+- **0.4.0:** Exporting, including two distinct export types: **Color** and **Original**. Color export can use user-customized colors or colors originally present/used by the source map. Original export preserves the original-style appearance without VTR's custom color overrides.
+- **0.5.0:** Add Beat Saber **1.45.3** support while retaining Beat Saber **1.40.8** support.
+
+Do not reorder, merge, or rename these milestones without explicit user approval.
+
+## 4. Required in-game menu
+
+Build a dedicated VTR menu using Beat Saber-native mod-menu conventions and interaction patterns comparable to Better Song Search, Replay, and Graphics Tweaks. These are UI references; do not copy their code or assets. The menu must be usable in VR and must not feel like an unrelated desktop UI.
+
+Use a three-column layout:
+
+### Left column
+- Config.
+- Export Settings (advanced Color/Original export functionality becomes active in VTR 0.4.0).
+- Errors section, visible when errors exist; include useful actionable details. Distinguish blocking errors from non-blocking warnings.
+
+### Middle column
+- A map-selection list/experience similar to Vivify's selection menu.
+- **Index** button: scan the user's already-installed Vivify maps for converter bundles and maps that actually use custom sabers.
+- **Convert** button: convert the selected eligible map.
+- Display selection and eligibility clearly. Disable Convert if no eligible map is selected.
+- Below this middle selection menu, show the currently installed **Vivify-Quest version**.
+
+### Above the middle selection menu, outside the panel
+- At the highest position, display the VTR version number.
+- If a newer VTR version exists, make the version number **red** and display an **Upgrade** button beside it. If there is no update, use normal styling and hide the button.
+- Directly below the version line, show the indexing/conversion progress bar.
+- The progress bar must be angled downward by approximately **26.5 degrees** and positioned above the selection panel, not inside it. Keep it readable and ensure its progress reflects actual work.
+- Upgrade must require an explicit click; never silently update the mod.
+
+### Right column — output preview
+- Show the converted 3D saber model, rotating slowly.
+- Show converted saber shader count.
+- Show mesh complexity as polygon count or triangle count. Follow the relevant Beat Saber mod setting for which count is displayed when that setting is accessible. If it is not accessible, provide a clearly labeled fallback toggle.
+- Show estimated FPS/performance impact. Label this as an estimate and explain its basis; never fabricate a live FPS reading.
+- Show N/A when a metric cannot be reliably calculated.
+- Show warnings about unsupported or approximated visual features.
+
+### Menu behavior
+- Keep scanning/conversion asynchronous so the menu remains responsive.
+- Include no-Vivify, no-maps, no-eligible-maps, missing-Reesabers, unsupported-Reesabers, unsupported-game-version, indexing, conversion, success, partial-success, and failure states.
+- Preserve completed work when the menu closes/reopens.
+- Use normal VR/controller navigation and readable sizing.
+
+## 5. Core product behavior
+
+VTR must use the player's existing Vivify-Quest installation and local maps. The user should not need to download maps again.
+
+The flow is:
+
+1. Detect game/dependency compatibility.
+2. Index installed Vivify maps and converter bundles.
+3. Identify maps with custom saber references.
+4. Let the user select an eligible map.
+5. Build and validate an asset inventory.
+6. Convert supported content according to the current VTR milestone.
+7. Show the converted model and output metrics.
+8. Let the user try/apply the saber in the same game session without restarting Beat Saber.
+9. In VTR 0.4.0+, optionally export Color and/or Original variants.
+
+Use supported Reesabers runtime APIs for applying/reloading. If no safe hot-reload API exists, investigate a safe in-session alternative and document the exact limitation. Do not advertise restartless try-on until it has been proven in-game. Preserve the previous active saber and restore it if applying the new one fails.
+
+## 6. Conversion scope
+
+- 0.0.1: supported custom saber models.
+- 0.0.2: trails and trail properties.
+- 0.1.0: shaders/materials, animations, and saber color data.
+- 0.2.0: Vivify note content into Reenotes, using Reenotes' real format/API.
+- 0.3.0: optimize only; no feature expansion.
+- 0.4.0: Color and Original exports. Color can use custom user colors or source-map colors originally present/used. Original must not accidentally inherit VTR color overrides.
+- 0.5.0: add 1.45.3 adapter while preserving 1.40.8.
+
+Keep the Vivify-to-Reenotes conversion path independent from the Reesabers saber-preset path. A note conversion failure must not invalidate a working saber conversion.
+
+## 7. Safety and data integrity
+
+- Never modify, move, rename, or delete original Vivify maps or assets.
+- Treat map metadata and bundle paths as untrusted.
+- Normalize and validate all paths; prevent traversal outside the selected map and VTR-owned workspace.
+- Bound file sizes, recursion, asset counts, and processing time.
+- Never execute content from a map.
+- Do not upload maps/assets to any external service.
+- Stage generated output and validate it before installation/export.
+- Never overwrite user-created Reesabers presets without explicit confirmation.
+- Track VTR-owned output so cleanup/uninstall cannot delete user data.
+- Make conversion, validation, live application, and export separate recoverable stages.
+- A failed conversion or hot apply must not leave partial output or a broken active saber.
+- Report converted, approximated, skipped, and unsupported properties honestly.
+
+## 8. Output preview and metrics
+
+Calculate statistics from the actual converted output, not source guesses:
+- Shader count: count unique/used shader or material shader references according to a documented definition.
+- Polygon/triangle count: use actual mesh geometry and the selected display preference.
+- Estimated FPS: create a transparent heuristic based on measurable output properties and target hardware/runtime assumptions. State that it is an estimate, not a benchmark. If the estimate cannot be made responsibly, show N/A.
+- 3D preview: use a safe preview scene/renderer, slowly rotate the model, and avoid changing live gameplay state just to render the preview.
+
+## 9. Export behavior in VTR 0.4.0
+
+Implement two separate export variants:
+
+**Color**
+- Export with selected color customization.
+- Allow color source to be user-customized colors or colors originally present/used by the source map.
+- Preserve left/right distinctions and supported gradients/palettes where possible.
+- Clearly show which color source is selected.
+
+**Original**
+- Export the converted saber in its original-style appearance.
+- Do not apply VTR's custom color override.
+- Preserve source appearance as closely as supported by Reesabers.
+
+Both exports must:
+- Have distinct identities/names and provenance metadata.
+- Validate before final write.
+- Avoid overwriting each other or unrelated presets.
+- Be usable without restarting the game; exporting is not required for live try-on.
+
+## 10. Optimization-only milestone 0.3.0
+
+Before optimization, establish reproducible baselines for indexing time, conversion time, memory use, UI responsiveness, preview cost, and hot-apply time. Optimize allocations, redundant parsing, file I/O, duplicate asset work, UI-thread blocking, preview rebuilds, and caching/invalidation. Document measured improvements. Do not reduce output fidelity or add features in 0.3.0.
+
+## 11. Verification and test matrix
+
+Test:
+- Each feature converter with fixtures and malformed/missing assets.
+- Reesabers 0.4.0+ preset validation and actual in-game loading.
+- Vivify note conversion against Reenotes' actual supported format and in-game behavior.
+- All menu columns, version/update states, progress placement, errors, map indexing, Vivify version label, and output preview.
+- Restartless live application and rollback after failure.
+- Color and Original export from the same map, including source-map colors and user-customized colors.
+- Source-map immutability and safe cleanup.
+- Performance before/after 0.3.0.
+
+Game compatibility matrix:
+- VTR 0.0.1–0.4.x: 1.40.8 only.
+- VTR 0.5.0: 1.40.8 and 1.45.3.
+
+Compilation is not sufficient proof. Verify behavior in the actual game and with the actual dependent mods.
+
+## 12. Execution discipline
+
+- Work in small, reviewable changes that match the milestone.
+- Do not silently broaden scope or change the release plan.
+- Add tests alongside each converter and integration.
+- Keep existing project conventions and avoid unrelated refactors.
+- Do not break existing configuration or packaging.
+- If a required API or feature is impossible, stop that subtask, document evidence, and propose alternatives rather than shipping a fake implementation.
+- At the end of each milestone, report changed files, verified behavior, tests run, known limitations, and remaining work.
+- Do not claim a feature is complete until it is built and verified in-game on the specified game version.
+
+**Start by inspecting the repository and writing a short implementation assessment. Do not immediately implement every milestone in one pass. Follow the roadmap in order.**
