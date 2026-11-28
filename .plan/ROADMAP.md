@@ -47,7 +47,43 @@ The public ReeSabers 0.4.0 announcement documents **Note** and **Bomb** root typ
 - Confirm whether there is a supported way to refresh/reload a preset during the current session. If none is documented or experimentally verified, report that as a blocker/limitation; do not fabricate a hot-reload API.
 - Keep all Reesabers-specific serialization and installation logic behind one adapter so format changes do not contaminate converters.
 
-## 3. Product behavior
+## 3. Multi-source map acquisition and converter foundation
+
+VTR must build each map's conversion input from every relevant source that is available. Do not treat the installed Vivify bundle as the only possible source of map assets.
+
+### Required source inputs
+
+1. **Installed Vivify converted bundle (primary local source):** discover and read the Android/Quest-ready bundle produced or used by the user's installed Vivify-Quest setup. Reuse the converted bundle as the local baseline because it reflects the bundle Vivify can load on Quest. Never modify the original bundle in place.
+2. **BeatSaver map files (additional source):** retrieve the map's available downloadable files using its BeatSaver identity/metadata when available. Inspect the package for source assets, map metadata, custom-saber references, converter bundles, and files absent from the local converted bundle. Do not assume every map has every file or that BeatSaver's package contains the original authoring project.
+3. **Associated GitHub repository (optional additional source):** when map metadata, author information, documentation, or a verified link identifies a relevant GitHub repository, inspect and retrieve useful source assets. This source is optional: many maps will not have a GitHub repository. Never guess repository names or scrape unrelated repositories based only on similar titles.
+
+### Source resolution and merge rules
+
+- Treat the three inputs as complementary sources, not mutually exclusive alternatives. Use all sources that are available for the selected map.
+- Build a per-map staging workspace. Keep each source's files isolated until they have been validated and indexed.
+- Record provenance for every discovered asset: source kind, source URL or local origin, map/version identity, original relative path, content hash, and selected/ignored/conflicting status.
+- Prefer the installed Vivify-converted bundle for the exact Quest-ready runtime representation when it contains the required asset. Use BeatSaver files to recover additional source assets and references that the converted bundle omits. Use a linked GitHub repository for additional authoring/source files when available and relevant.
+- Do not blindly overwrite same-path files. Compare hashes, metadata, references, and platform/build target. Resolve conflicts deterministically and report ambiguous conflicts rather than silently choosing an arbitrary copy.
+- Preserve original paths and maintain a manifest mapping source paths to normalized staging paths and final converted outputs.
+- Validate all downloaded archives and paths against traversal, symlink, decompression-bomb, oversized-file, and malformed-archive risks. Enforce bounded download sizes/timeouts and clean up incomplete downloads.
+- Cache source downloads by stable map/version identity and content hash. Revalidate cache metadata; do not reuse stale files for a different map revision.
+- If BeatSaver is unavailable or has no downloadable file, continue with the installed bundle. If no GitHub repository is linked, skip that source without treating it as an error. If one source fails, preserve usable data from the others and show a partial-source warning.
+- Never upload user maps or extracted assets to an external service. Never modify, move, rename, or delete the user's installed source maps or Vivify files.
+- The final converter must receive a validated, merged asset view plus its provenance manifest, not an untracked pile of files.
+
+### VTR 0.0.0.1 — Unreleased headless-view and modified-converter foundation
+
+This is an **unreleased internal/pre-release baseline**, not a replacement for the published milestone sequence beginning at VTR 0.0.1.
+
+- Establish the headless map/asset inspection view and the base modified converter that later VTR conversion milestones build on.
+- Implement the multi-source acquisition/staging/manifest pipeline above.
+- Keep the headless view independent of the in-game three-column UI; it is a development/inspection foundation and must not be mistaken for the final in-game menu.
+- The modified converter should accept the merged validated asset view, preserve source provenance, and expose structured diagnostics for missing, unsupported, duplicate, and conflicting assets.
+- Provide a repeatable way to inspect a map's discovered files and conversion inputs without launching Beat Saber. Do not claim that headless inspection proves runtime compatibility.
+- Keep the converter modular so saber models, trails, shaders/animations/colors, and note conversion can be added in their planned milestones without rewriting acquisition.
+- Do not publish or label 0.0.0.1 as a released user-facing VTR version unless the user explicitly changes the release plan.
+
+## 4. Product behavior
 
 VTR is an in-game converter and preview tool, not a replacement for Vivify. It reads the player's existing installed Vivify maps and assets. The player should be able to:
 
@@ -62,7 +98,7 @@ VTR is an in-game converter and preview tool, not a replacement for Vivify. It r
 
 Use the player's existing Vivify installation. Do not require another map download, upload map data externally, or modify original map files.
 
-## 4. Versioned roadmap
+## 5. Versioned roadmap
 
 These are VTR project milestones. They are not Reesabers version numbers.
 
@@ -212,7 +248,7 @@ Add user-controlled exporting with two distinct output types:
 - Existing 1.40.8 behavior is preserved.
 - 1.45.3 support is verified in-game rather than inferred from successful compilation.
 
-## 5. Detailed menu specification
+## 6. Detailed menu specification
 
 The VTR menu is an in-game Beat Saber mod menu, using familiar interaction patterns from Better Song Search, Replay, and Graphics Tweaks. Treat those mods as UI references for the type of menu and interaction, not as permission to copy their code or assets.
 
@@ -324,7 +360,7 @@ VTR 0.4.0+ optional Color / Original export
 - Report converted, approximated, skipped, and unsupported features accurately.
 - Do not claim restartless try-on, game-version compatibility, shader preservation, or FPS estimates until verified in-game.
 
-## 8. Testing requirements
+## 9. Testing requirements
 
 - **Unit tests:** Bundle discovery, map metadata parsing, path validation, asset reference resolution, feature detection, conversion math, color selection, serializers, version gates, and export naming.
 - **Fixture tests:** Representative supported models, trails, shaders/materials, animations, colors, and Vivify note content.
@@ -339,7 +375,7 @@ VTR 0.4.0+ optional Color / Original export
 
 A successful compile or file write is not proof of compatibility. Verify generated presets in the actual ReeSabers installation, note output in the confirmed Reenotes target, and runtime behavior in Beat Saber.
 
-## 9. Definition of done
+## 10. Definition of done
 
 VTR is complete for a milestone only when its stated features work in-game on that milestone's supported Beat Saber version(s), the menu reports accurate status, source maps remain untouched, and failures are recoverable.
 
