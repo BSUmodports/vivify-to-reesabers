@@ -18,11 +18,11 @@ Before editing code:
 
 Do not invent APIs, file paths, JSON keys, bundle formats, preset schemas, or runtime reload methods. Reesabers is closed source: use documented user-facing behavior and verified exported/imported fixtures, not imagined private APIs. Community editor/sample files are clues only. If an essential behavior is not supported by documented or experimentally verified behavior, explain the limitation and propose the safest compatible approach instead of faking it.
 
-## 2. Unreleased VTR 0.0.0.1 foundation and map source pipeline
+## 2. Map source pipeline and conversion parity testing
 
 **Hard requirement for the in-game mod: all VTR conversion and asset processing inside Beat Saber runs locally on Quest.** This includes map discovery, extraction, parsing, inspection, merging, conflict resolution, conversion, validation, preview preparation, caching, and export processing. The in-game mod must not depend on cloud conversion, a remote worker, or a PC companion. It may use HTTPS only to download BeatSaver archives and optional linked GitHub source files; all processing happens on Quest after download. Never upload maps, bundles, extracted assets, or intermediate conversion data.
 
-**Explicit exception — VTR 0.0.0.1 headless converter:** this is a separate CLI tool for Unix-based operating systems (Linux/macOS), run locally from a terminal on that host. It is not a Quest executable and not a remote/cloud service. Its downloads, extraction, inspection, merging, and conversion all run locally on the Unix host. This exception applies only to the headless CLI; the actual in-game VTR conversion remains on Quest.
+**Unix headless CLI — testing utility only:** a Unix-based CLI (Linux/macOS) may be used only as a test harness to measure conversion success and compare conversion results/diagnostics against the actual Quest C++ mod. It is not a VTR milestone, product, release, alternate production converter, or user-facing conversion route. Do not implement it as a competing source of truth or move production conversion off Quest. Share platform-independent conversion code and test fixtures where feasible; where Quest-specific runtime behavior differs, report parity gaps explicitly. A passing CLI test does not prove that a preset loads or works in Beat Saber; Quest runtime tests are authoritative.
 
 VTR must use all available map sources, not only the local Vivify bundle:
 
@@ -34,7 +34,7 @@ Merge available inputs into a validated per-map staging workspace in VTR's app-p
 
 Validate archives and paths locally on Quest (including traversal, symlinks, decompression bombs, malformed archives, and size limits); use bounded downloads and safe cache keys. Cache downloads and intermediate artifacts on-device. Never upload user map data externally or mutate installed maps/assets. Conversion must work offline with already-installed/cached source inputs.
 
-**VTR 0.0.0.1** is an unreleased internal/pre-release foundation consisting of the Unix-based headless CLI map/asset inspection view and base modified converter. It is not a replacement for the user-facing milestone sequence starting at 0.0.1. The CLI runs locally on Linux/macOS from a terminal and inspects/reports conversion inputs without launching Beat Saber. It is a local developer/utility tool, not a cloud or remote process. It must not claim that headless inspection proves in-game compatibility. The modified converter consumes the validated merged asset view and provenance manifest and emits structured diagnostics. Keep this foundation modular for the 0.0.1+ feature converters.
+The CLI test harness should run repeatable fixtures and compare normalized conversion outputs, provenance, and structured diagnostics against Quest test results. Track conversion success rates, unsupported/missing assets, conflicts, output differences, and regressions. Do not require byte-identical outputs where platform-specific behavior makes that inappropriate. The Quest C++ implementation remains the production converter and runtime source of truth.
 
 ## 3. Exact compatibility policy
 
@@ -192,7 +192,32 @@ Game compatibility matrix:
 
 Compilation is not sufficient proof. Verify behavior in the actual game and with the actual dependent mods. The selected Vivify-Quest repository is trail-b1az3r/vivify-quest. Its source includes custom-saber and note-visual runtime handling plus an on-device PC-to-Android AssetBundle converter. Verify the exact installed version and actual map-asset coverage before deciding whether VTR needs additional offline bundle parsing.
 
-## 13. Execution discipline
+## 14. Required GitHub Actions workflows
+
+Implement two separate workflows for the actual Quest C++ mod. Before writing workflows, inspect the repository and establish its real C++ build system, QPM/Quest toolchain, dependencies, authoritative version source, packaging steps, and existing CI. Do not guess build commands or artifact paths.
+
+### Automatic nightly build
+
+- Schedule an automatic build every night (UTC).
+- Build the Quest C++ mod using the verified project toolchain and run available checks/tests.
+- Upload downloadable artifacts (mod package(s), useful symbols/debug output, logs, and build metadata including commit SHA, branch, timestamp, toolchain/dependency versions, and target game version).
+- Mark outputs clearly as nightly/pre-release. Do not create or move stable version tags and do not overwrite stable releases.
+- Configure finite artifact retention and useful failure logs.
+
+### Manual release build
+
+- Trigger with GitHub Actions workflow_dispatch.
+- Gate release publishing with a repository Actions variable such as ENABLE_MANUAL_RELEASE_BUILD=true. Missing/false means disabled; when disabled, do not create tags or releases.
+- When enabled and manually dispatched, compile the Quest C++ mod, run release checks, and package the actual Quest mod. This must not publish the Unix CLI test harness as the mod.
+- Read the release version from the repository's authoritative version source; validate it and fail if its tag already exists.
+- Only after a successful build and packaging, automatically create the matching Git tag pointing to the exact commit built, then create a GitHub Release for that tag and attach the built artifacts and release notes.
+- Never force-update or overwrite an existing tag/release. Make reruns safe and report conflicts clearly.
+- Use least-privilege permissions: read-only for build/test jobs and contents: write only for the release-publishing job. Protect secrets from untrusted pull-request code.
+- Add concurrency protection so two manual releases cannot race for the same version.
+
+Keep nightly builds and manual release publication separate. Document the repository setting needed to enable/disable manual releases and how to run each workflow. Verify the final tag points at the built commit and that the release assets are downloadable.
+
+## 15. Execution discipline
 
 - Work in small, reviewable changes that match the milestone.
 - Do not silently broaden scope or change the release plan.
