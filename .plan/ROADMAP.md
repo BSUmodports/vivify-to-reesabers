@@ -49,7 +49,9 @@ The public ReeSabers 0.4.0 announcement documents **Note** and **Bomb** root typ
 
 ## 3. Multi-source map acquisition and converter foundation
 
-**Hard requirement: VTR is an on-device Quest application. All discovery, acquisition orchestration, archive extraction, parsing, asset inspection, source merging, conflict resolution, conversion, validation, preview-data generation, caching, and export processing MUST execute locally on the Quest.** There is no cloud converter, remote worker, PC companion converter, or server-side asset processing. The Quest may make ordinary HTTPS requests to download a map archive or source files from BeatSaver and an optional linked GitHub repository; those services are download sources only. Downloaded bytes are processed only after they reach the device. No map files, bundles, extracted assets, or conversion data may be uploaded.
+**Hard requirement for the in-game mod: all VTR conversion and asset processing inside Beat Saber MUST execute locally on the Quest.** This includes discovery, archive extraction, parsing, asset inspection, source merging, conflict resolution, conversion, validation, preview-data generation, caching, and export processing. The in-game mod has no cloud converter, remote worker, PC companion dependency, or server-side asset processing. The Quest may make ordinary HTTPS requests to download map archives or source files from BeatSaver and an optional linked GitHub repository; those services are download sources only. Downloaded bytes are processed on the Quest after receipt. No map files, bundles, extracted assets, or conversion data may be uploaded.
+
+**Explicit exception — VTR 0.0.0.1 headless CLI:** the unreleased headless inspection/converter tool is a separate command-line tool for Unix-based operating systems (for example, Linux and macOS). It runs locally on that Unix host, not on the Quest. It is not a cloud service and does not change the requirement that the actual in-game VTR mod performs conversion on Quest. The CLI may acquire source archives from BeatSaver and optional linked GitHub repositories, but extraction, inspection, merging, and conversion happen locally on the Unix host; it must never upload map assets.
 
 VTR must build each map's conversion input from every relevant source that is available. Do not treat the installed Vivify bundle as the only possible source of map assets.
 
@@ -77,11 +79,11 @@ VTR must build each map's conversion input from every relevant source that is av
 
 This is an **unreleased internal/pre-release baseline**, not a replacement for the published milestone sequence beginning at VTR 0.0.1.
 
-- Establish the headless map/asset inspection view and the base modified converter that later VTR conversion milestones build on. Both execute on the Quest; 'headless' means without launching Beat Saber or requiring the final in-game UI, not running on a server or PC.
-- Implement the multi-source acquisition/staging/manifest pipeline above entirely on-device. Network code may only download source files; it must not submit assets to a remote conversion API.
-- Keep the headless view independent of the in-game three-column UI; it is a development/inspection foundation and must not be mistaken for the final in-game menu.
+- Establish the headless map/asset inspection view and base modified converter as a separate Unix-based CLI tool. It runs locally from a terminal on supported Unix-like systems (Linux/macOS), without launching Beat Saber or requiring the Quest. This CLI is the explicit exception to the in-game on-Quest execution rule.
+- Implement the multi-source acquisition/staging/manifest pipeline in both contexts: locally in the Unix CLI for headless inspection/conversion, and locally on Quest for the in-game mod. Network code may only download source files; neither implementation may submit assets to a remote conversion API.
+- Keep the Unix CLI headless view independent of the in-game three-column UI; it is a development/inspection foundation and must not be mistaken for the final in-game menu.
 - The modified converter should accept the merged validated asset view, preserve source provenance, and expose structured diagnostics for missing, unsupported, duplicate, and conflicting assets.
-- Provide a repeatable way to inspect a map's discovered files and conversion inputs without launching Beat Saber. Do not claim that headless inspection proves runtime compatibility.
+- Provide a repeatable Unix CLI workflow to inspect a map's discovered files and conversion inputs without launching Beat Saber. Do not claim that headless inspection proves runtime compatibility.
 - Keep the converter modular so saber models, trails, shaders/animations/colors, and note conversion can be added in their planned milestones without rewriting acquisition.
 - Do not publish or label 0.0.0.1 as a released user-facing VTR version unless the user explicitly changes the release plan.
 
