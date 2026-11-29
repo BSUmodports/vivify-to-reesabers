@@ -207,7 +207,7 @@ Implement two separate workflows for the actual Quest C++ mod. Before writing wo
 ### Manual release build
 
 - Trigger with GitHub Actions workflow_dispatch.
-- Gate release publishing with a repository Actions variable such as ENABLE_MANUAL_RELEASE_BUILD=true. Missing/false means disabled; when disabled, do not create tags or releases.
+- Do not add a repository variable, secret, approval gate, or other extra enable/disable blocker. An authorized repository user must be able to start the release build directly through workflow_dispatch.
 - When enabled and manually dispatched, compile the Quest C++ mod, run release checks, and package the actual Quest mod. This must not publish the Unix CLI test harness as the mod.
 - Read the release version from the repository's authoritative version source; validate it and fail if its tag already exists.
 - Only after a successful build and packaging, automatically create the matching Git tag pointing to the exact commit built, then create a GitHub Release for that tag and attach the built artifacts and release notes.
@@ -215,7 +215,7 @@ Implement two separate workflows for the actual Quest C++ mod. Before writing wo
 - Use least-privilege permissions: read-only for build/test jobs and contents: write only for the release-publishing job. Protect secrets from untrusted pull-request code.
 - Add concurrency protection so two manual releases cannot race for the same version.
 
-Keep nightly builds and manual release publication separate. Document the repository setting needed to enable/disable manual releases and how to run each workflow. Verify the final tag points at the built commit and that the release assets are downloadable.
+Keep nightly builds and manual release publication separate. Document how to run each workflow. Verify the final tag points at the built commit and that the release assets are downloadable.
 
 ## 14. Execution discipline
 
