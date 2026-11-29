@@ -20,7 +20,9 @@ Do not invent APIs, file paths, JSON keys, bundle formats, preset schemas, or ru
 
 ## 2. Unreleased VTR 0.0.0.1 foundation and map source pipeline
 
-**Hard requirement: VTR runs and converts entirely on the Quest device.** All map discovery, downloads' local handling, extraction, parsing, inspection, merging, conflict resolution, conversion, validation, preview preparation, caching, and export processing must execute on-device. No cloud conversion service, remote worker, PC companion converter, or server-side asset processing is allowed. VTR may use HTTPS solely to download available BeatSaver archives and optional linked GitHub source files. Process downloaded bytes locally after receipt; never upload maps, bundles, extracted assets, or intermediate conversion data.
+**Hard requirement for the in-game mod: all VTR conversion and asset processing inside Beat Saber runs locally on Quest.** This includes map discovery, extraction, parsing, inspection, merging, conflict resolution, conversion, validation, preview preparation, caching, and export processing. The in-game mod must not depend on cloud conversion, a remote worker, or a PC companion. It may use HTTPS only to download BeatSaver archives and optional linked GitHub source files; all processing happens on Quest after download. Never upload maps, bundles, extracted assets, or intermediate conversion data.
+
+**Explicit exception — VTR 0.0.0.1 headless converter:** this is a separate CLI tool for Unix-based operating systems (Linux/macOS), run locally from a terminal on that host. It is not a Quest executable and not a remote/cloud service. Its downloads, extraction, inspection, merging, and conversion all run locally on the Unix host. This exception applies only to the headless CLI; the actual in-game VTR conversion remains on Quest.
 
 VTR must use all available map sources, not only the local Vivify bundle:
 
@@ -32,7 +34,7 @@ Merge available inputs into a validated per-map staging workspace in VTR's app-p
 
 Validate archives and paths locally on Quest (including traversal, symlinks, decompression bombs, malformed archives, and size limits); use bounded downloads and safe cache keys. Cache downloads and intermediate artifacts on-device. Never upload user map data externally or mutate installed maps/assets. Conversion must work offline with already-installed/cached source inputs.
 
-**VTR 0.0.0.1** is an unreleased internal/pre-release foundation consisting of the headless map/asset inspection view and the base modified converter. It is not a replacement for the user-facing milestone sequence starting at 0.0.1. The headless view runs on Quest and must inspect/report conversion inputs without launching Beat Saber; 'headless' means no game UI/runtime dependency, not a remote or desktop process. It must not claim that headless inspection proves in-game compatibility. The modified converter consumes the validated merged asset view and provenance manifest and emits structured diagnostics. Keep this foundation modular for the 0.0.1+ feature converters.
+**VTR 0.0.0.1** is an unreleased internal/pre-release foundation consisting of the Unix-based headless CLI map/asset inspection view and base modified converter. It is not a replacement for the user-facing milestone sequence starting at 0.0.1. The CLI runs locally on Linux/macOS from a terminal and inspects/reports conversion inputs without launching Beat Saber. It is a local developer/utility tool, not a cloud or remote process. It must not claim that headless inspection proves in-game compatibility. The modified converter consumes the validated merged asset view and provenance manifest and emits structured diagnostics. Keep this foundation modular for the 0.0.1+ feature converters.
 
 ## 3. Exact compatibility policy
 
