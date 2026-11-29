@@ -377,7 +377,7 @@ Create and maintain two separate GitHub Actions workflows for the Quest C++ mod.
 ### Manually triggered Quest C++ release build workflow
 
 - Use GitHub Actions workflow_dispatch so the repository owner can manually start a release build.
-- Include an explicit repository Actions variable gate, for example ENABLE_MANUAL_RELEASE_BUILD=true. Treat a missing or false value as disabled. When disabled, the workflow may report that release publishing is gated, but it must not publish a release or create a tag.
+- Do not add a repository variable, secret, approval gate, or other extra enable/disable blocker for manual releases. The workflow must be directly runnable by an authorized repository user through workflow_dispatch.
 - When enabled and manually dispatched, build the actual Quest C++ mod with the verified project toolchain, run the release checks, and package the release artifacts.
 - Derive the release version from the repository's authoritative version source. Validate the version and ensure the corresponding tag does not already exist; never silently move or overwrite an existing tag.
 - After a successful build and packaging step, automatically create a Git tag for that exact release version, pointing to the commit that was built, then create a GitHub Release associated with that tag and attach the generated artifacts and release notes.
