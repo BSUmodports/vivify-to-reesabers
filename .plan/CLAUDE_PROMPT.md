@@ -192,7 +192,7 @@ Game compatibility matrix:
 
 Compilation is not sufficient proof. Verify behavior in the actual game and with the actual dependent mods. The selected Vivify-Quest repository is trail-b1az3r/vivify-quest. Its source includes custom-saber and note-visual runtime handling plus an on-device PC-to-Android AssetBundle converter. Verify the exact installed version and actual map-asset coverage before deciding whether VTR needs additional offline bundle parsing.
 
-## 14. Required GitHub Actions workflows
+## 13. Required GitHub Actions workflows
 
 Implement two separate workflows for the actual Quest C++ mod. Before writing workflows, inspect the repository and establish its real C++ build system, QPM/Quest toolchain, dependencies, authoritative version source, packaging steps, and existing CI. Do not guess build commands or artifact paths.
 
@@ -217,7 +217,7 @@ Implement two separate workflows for the actual Quest C++ mod. Before writing wo
 
 Keep nightly builds and manual release publication separate. Document the repository setting needed to enable/disable manual releases and how to run each workflow. Verify the final tag points at the built commit and that the release assets are downloadable.
 
-## 15. Execution discipline
+## 14. Execution discipline
 
 - Work in small, reviewable changes that match the milestone.
 - Do not silently broaden scope or change the release plan.
