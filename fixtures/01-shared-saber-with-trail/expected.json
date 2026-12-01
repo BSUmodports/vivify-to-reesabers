@@ -4,7 +4,7 @@
   "packages": [
     {
       "file": "VTR_Shared_Saber.reesaber",
-      "presetSha256": "e02539c5311550798fc8ba1ed40a5223e08448d634a40a144ff60cdf9e0d75ad",
+      "presetSha256": "fe901c4152e06ec2b2338fe7e3c77dd9af9b8655299ff58d48d97fd55e857f58",
       "geometry": [
         {
           "name": "geometry/saber-0.glb",
@@ -13,6 +13,16 @@
         {
           "name": "geometry/saber-1.glb",
           "sha256": "6400f2000f3958d525f2466abd5933144e8fdf1206387e3d1da85b059ed55d28"
+        }
+      ],
+      "textures": [
+        {
+          "name": "textures/hilt_albedo-a3865cc9.png",
+          "sha256": "a3865cc9c1b085fe62e536718091f83989824142e05e87cdb3a35f892249ecae"
+        },
+        {
+          "name": "textures/trail_gradient-0dc9c8ea.png",
+          "sha256": "0dc9c8ea2a1159f9b986e1dc41f3030c12bb69280c2482969c93e922cb11c617"
         }
       ],
       "modules": 3,
@@ -34,6 +44,7 @@
   },
   "diagnostics": [],
   "properties": [
+    "model:texture hilt_albedo:approximated",
     "model:geometry:converted",
     "model:materials:approximated",
     "model:colors:skipped",
@@ -42,6 +53,7 @@
     "trail:trailSamplingFrequency:skipped",
     "trail:trailTopPos/trailBottomPos:approximated",
     "trail:trail shader:approximated",
+    "trail:trail texture:approximated",
     "trail:trail color:skipped"
   ],
   "index": {

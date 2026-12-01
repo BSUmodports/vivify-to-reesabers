@@ -35,25 +35,34 @@ inline constexpr int kRootSaber = 0;
 
 json::Value Transform(index::Vec3 position = {}, index::Vec3 rotationEuler = {}, index::Vec3 scale = {1, 1, 1});
 
-// A reezonate.custom-model module showing geometry/<modelId>.
-json::Value CustomModelModule(std::string const& name, std::string const& modelId);
+// A reezonate.custom-model module showing geometry/<modelId>, optionally
+// textured with textures/<textureId> as its main texture.
+json::Value CustomModelModule(std::string const& name, std::string const& modelId, std::string const& textureId = "");
 
 struct TrailConversion {
   json::Value module;  // reezonate.simple-trail
 };
-
-// Converts one Vivify trail (AssignObjectPrefab saber.trail*) into a
-// reezonate.simple-trail module, recording the fate of every property.
-TrailConversion ConvertTrail(TrailSource const& trail, Report& report, std::string const& subject);
 
 struct Package {
   std::string presetName;
   std::string fileName;  // "<slug>.reesaber"
   json::Value preset;    // preset.json
   std::vector<zip::Entry> geometry;  // geometry/<id>.glb
+  std::vector<zip::Entry> textures;  // textures/<id>.png
   std::string bytes;     // the .reesaber archive, filled by Finish()
   void Finish();
 };
+
+// Adds a PNG as textures/<id> (identical images are stored once) and returns
+// the id to put in a *TextureId field. Texture ids are file names, as in
+// ReeSaber Studio's .reesaber export.
+std::string AddTexture(Package& pkg, std::string const& name, std::string const& png);
+
+// Converts one Vivify trail (AssignObjectPrefab saber.trail*) into a
+// reezonate.simple-trail module, recording the fate of every property. When
+// `pkg` is given and the trail material's texture was read, it is embedded.
+TrailConversion ConvertTrail(TrailSource const& trail, Report& report, std::string const& subject,
+                             Package* pkg = nullptr);
 
 Package NewPackage(std::string const& presetName, std::string const& fileStem, std::string const& description);
 void AddModule(Package& pkg, json::Value module);
@@ -61,7 +70,7 @@ void AddModule(Package& pkg, json::Value module);
 struct ValidationResult {
   bool ok = false;
   std::string error;
-  size_t modules = 0, models = 0, trails = 0;
+  size_t modules = 0, models = 0, trails = 0, textures = 0;
   size_t triangles = 0, vertices = 0;
 };
 

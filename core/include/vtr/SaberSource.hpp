@@ -42,6 +42,11 @@ struct MaterialInfo {
   std::optional<Color> color;     // _Color when the material has it
   std::string mainTextureName;    // "" when none
   bool mainTextureReadable = false;
+  // The main texture as PNG, read back through the GPU on Quest (works for
+  // compressed and non-readable textures). Empty when there is none or it
+  // could not be read.
+  std::string mainTexturePng;
+  bool mainTextureDownscaled = false;
 };
 
 struct MeshPart {

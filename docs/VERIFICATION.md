@@ -30,6 +30,8 @@ Mark each with date, VTR commit, Vivify-Quest and ReeSabers versions.
 | R2 | Trail from 0.0.2 renders; compare length/width/position with the Vivify map in play | not yet run |
 | R3 | **Restartless try-on:** after Try On, the preset appears in ReeSabers' list in the same session | not yet run — no documented reload API |
 | R4 | Try On refuses to overwrite a user preset with the same file name; reinstall over VTR's own preset works; a failed install leaves nothing behind | not yet run |
+| C4 | Maps whose meshes are not Read/Write enabled now convert a model (first in-game test: every map came out trail-only) | fix in place, re-test owed |
+| C5 | Trail and model show the map's texture instead of flat white (first in-game test: flat white) | fix in place, re-test owed |
 | F1 | Trail and model performance in a Vivify map stays within the shown estimate's order of magnitude | not yet run |
 
 If R1 fails, fix the format in `core/src/ReeSabers.cpp` only and update `kFormatVerifiedInGame`. If R3 fails, keep the message that a restart may be needed and look for a documented ReeSabers refresh path; do not fake one.

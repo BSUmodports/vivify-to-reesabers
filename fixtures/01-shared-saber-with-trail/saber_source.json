@@ -32,7 +32,8 @@
      1
     ],
     "mainTextureName": "hilt_albedo",
-    "mainTextureReadable": false
+    "mainTextureReadable": false,
+    "mainTexturePng": "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAEUlEQVR42mOwsbH5D8IMMAYAOKwGzZd8VxMAAAAASUVORK5CYII="
    }
   ],
   "parts": [
@@ -428,7 +429,8 @@
      1
     ],
     "mainTextureName": "hilt_albedo",
-    "mainTextureReadable": false
+    "mainTextureReadable": false,
+    "mainTexturePng": "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAEUlEQVR42mOwsbH5D8IMMAYAOKwGzZd8VxMAAAAASUVORK5CYII="
    }
   ],
   "parts": [
@@ -822,8 +824,9 @@
     1,
     1
    ],
-   "mainTextureName": "",
-   "mainTextureReadable": false
+   "mainTextureName": "trail_gradient",
+   "mainTextureReadable": false,
+   "mainTexturePng": "iVBORw0KGgoAAAANSUhEUgAAAAQAAAABCAYAAAD5PA/NAAAAD0lEQVR42mP4//8/AzIGAGulC/UApdj0AAAAAElFTkSuQmCC"
   }
  },
  "rightTrail": {
@@ -851,8 +854,9 @@
     1,
     1
    ],
-   "mainTextureName": "",
-   "mainTextureReadable": false
+   "mainTextureName": "trail_gradient",
+   "mainTextureReadable": false,
+   "mainTexturePng": "iVBORw0KGgoAAAANSUhEUgAAAAQAAAABCAYAAAD5PA/NAAAAD0lEQVR42mP4//8/AzIGAGulC/UApdj0AAAAAElFTkSuQmCC"
   }
  },
  "extraction": {

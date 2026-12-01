@@ -120,7 +120,20 @@ HandOutput BuildHand(std::string const& label, std::string const& presetName, st
         out.vertices += summary->vertices;
         out.draws += prims.size();
         pkg.geometry.push_back({"geometry/" + modelId, std::move(glbBytes)});
-        reesabers::AddModule(pkg, reesabers::CustomModelModule(matName, modelId));
+        std::string textureId;
+        if (mat >= 0) {
+          auto const& m = hand->materials[mat];
+          if (!m.mainTexturePng.empty()) {
+            textureId = reesabers::AddTexture(pkg, m.mainTextureName, m.mainTexturePng);
+            report.Property("model", "texture " + m.mainTextureName, PropertyStatus::Approximated,
+                            "embedded as " + textureId + " (main texture only" +
+                                (m.mainTextureDownscaled ? ", downscaled to 1024 px" : "") + ")");
+          } else if (!m.mainTextureName.empty()) {
+            report.Property("model", "texture " + m.mainTextureName, PropertyStatus::Unsupported,
+                            "could not be read from the bundle");
+          }
+        }
+        reesabers::AddModule(pkg, reesabers::CustomModelModule(matName, modelId, textureId));
         out.outputMaterials.insert("model-lit");
         modules++;
       }
@@ -129,20 +142,20 @@ HandOutput BuildHand(std::string const& label, std::string const& presetName, st
                         std::to_string(out.triangles) + " triangles in " + std::to_string(groups.size()) +
                             " model module(s)");
         report.Property("model", "materials", PropertyStatus::Approximated,
-                        "ReeSabers' lit model material replaces the map's shaders (shader conversion arrives with "
-                        "VTR 0.1.0)");
+                        "ReeSabers' lit model material replaces the map's shaders; main textures are kept (full "
+                        "shader conversion arrives with VTR 0.1.0)");
         report.Property("model", "colors", PropertyStatus::Skipped,
                         "material and saber colors arrive with VTR 0.1.0; ReeSabers' default model color is used");
       } else if (hand->parts.empty()) {
         report.Error("model.no_geometry", subject,
-                     "The saber prefab has no mesh VTR can read (meshes must be readable in the bundle)");
+                     "The saber prefab has no mesh VTR could read; see the skipped renderers for why");
         out.lostContent = true;
       }
     }
   }
 
   if (options.convertTrails && trail != nullptr) {
-    auto converted = reesabers::ConvertTrail(*trail, report, trail->assignment.asset);
+    auto converted = reesabers::ConvertTrail(*trail, report, trail->assignment.asset, &pkg);
     auto const* mat = converted.module.Find("Config")->Find("MaterialSettings");
     int blend = static_cast<int>(mat->Find("generalSettings")->GetNumber("blendingMode").value_or(0));
     out.outputMaterials.insert("trail-blend" + std::to_string(blend));
@@ -297,6 +310,14 @@ json::Value ConversionResult::ToParityJson() const {
       models.Push(std::move(m));
     }
     po.Set("geometry", std::move(models));
+    json::Value textures = json::Value::MakeArray();
+    for (auto const& t : p.textures) {
+      json::Value m = json::Value::MakeObject();
+      m.Set("name", t.name);
+      m.Set("sha256", hash::Sha256Hex(t.data));
+      textures.Push(std::move(m));
+    }
+    po.Set("textures", std::move(textures));
     if (i < validations.size()) {
       po.Set("modules", static_cast<uint64_t>(validations[i].modules));
       po.Set("trails", static_cast<uint64_t>(validations[i].trails));

@@ -27,4 +27,7 @@ std::string Sha256Hex(std::string_view data);
 std::optional<std::string> Sha256File(std::filesystem::path const& file, uint64_t maxBytes, std::string& error);
 uint32_t Crc32(std::string_view data, uint32_t seed = 0);
 
+std::string Base64Encode(std::string_view data);
+std::optional<std::string> Base64Decode(std::string_view text);
+
 }  // namespace vtr::hash
