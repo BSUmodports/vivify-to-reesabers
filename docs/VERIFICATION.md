@@ -1,0 +1,35 @@
+# Verification status
+
+A compile or a passing test is not proof of compatibility. This file tracks what has been verified and how, and the in-game checks still owed for VTR 0.0.1 and 0.0.2.
+
+## Verified off-device
+
+| Check | How | Result |
+|---|---|---|
+| Core unit tests (JSON, paths and symlink escape, versions/gates, hashing, indexer for v2/v3/v4 maps, glTF, zip, polygon count, FPS estimate, trail conversion, converter, package validator, ownership/rollback) | `ctest --test-dir build-host` with AddressSanitizer + UBSan | pass |
+| Parity fixtures (5 cases: shared saber + trail, split hands v2, trail only, missing prefab, partial/unsupported) | `build-host/vtr-parity run fixtures` | 5/5 match expected |
+| Quest mod compiles and links for arm64-v8a against the Beat Saber 1.40.8 dependency set | `scripts/build.sh` with NDK r27c | builds; every `NEEDED` library is provided by a dependency or Android |
+| QMOD packaging and version consistency | `scripts/package-qmod.sh`, `scripts/version.py check` | pass |
+
+## Owed in-game checks (Quest, Beat Saber 1.40.8_7379)
+
+Mark each with date, VTR commit, Vivify-Quest and ReeSabers versions.
+
+| # | Check | Status |
+|---|---|---|
+| G1 | On 1.40.8, the VTR button opens the menu; Back closes it; reopening keeps the last index and conversion | not yet run |
+| G2 | On another game version, VTR shows the unsupported-version error and Index/Convert/Try On stay disabled | not yet run |
+| G3 | Layout: left Config / Export Settings / Errors (Errors hidden when empty); version line highest above the middle panel, red + Upgrade only when a newer release exists; progress bar below it, outside the panel, tilted 26.5°; Vivify-Quest version below the panel; output on the right | not yet run |
+| G4 | No Vivify, no maps, no eligible maps, missing ReeSabers, old ReeSabers states each show a clear message | not yet run |
+| I1 | Index finds installed Vivify maps, marks only maps with saber assignments and a Quest bundle as eligible, menu stays responsive, progress tracks folders scanned | not yet run |
+| C1 | Convert a map whose saber meshes are readable: preview shows the converted model rotating slowly; statistics match `quest.json` | not yet run |
+| C2 | Map with unreadable meshes or particle renderers: actionable errors/unsupported entries, no preset written | not yet run |
+| C3 | Song folder and Vivify files unchanged after index + convert (compare hashes before/after) | not yet run |
+| P1 | `results/<map>/` copied into a fixture case: `vtr-parity run` reports quest parity identical | not yet run |
+| R1 | **ReeSabers 0.4.0+ loads a VTR `.reesaber` preset** (model visible, oriented along the blade) | not yet run — format unverified |
+| R2 | Trail from 0.0.2 renders; compare length/width/position with the Vivify map in play | not yet run |
+| R3 | **Restartless try-on:** after Try On, the preset appears in ReeSabers' list in the same session | not yet run — no documented reload API |
+| R4 | Try On refuses to overwrite a user preset with the same file name; reinstall over VTR's own preset works; a failed install leaves nothing behind | not yet run |
+| F1 | Trail and model performance in a Vivify map stays within the shown estimate's order of magnitude | not yet run |
+
+If R1 fails, fix the format in `core/src/ReeSabers.cpp` only and update `kFormatVerifiedInGame`. If R3 fails, keep the message that a restart may be needed and look for a documented ReeSabers refresh path; do not fake one.
