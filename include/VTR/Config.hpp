@@ -1,0 +1,21 @@
+#pragma once
+
+#include <string>
+
+namespace VTR {
+
+enum class MeshCountMode { Triangles, Polygons };
+
+struct Config {
+  // No Beat Saber mod setting for triangle-vs-polygon display could be found
+  // to follow, so this is VTR's clearly labelled fallback toggle.
+  MeshCountMode meshCountMode = MeshCountMode::Triangles;
+  bool convertTrails = true;
+  bool checkForUpdates = true;
+
+  static Config& Get();
+  void Load();
+  void Save() const;
+};
+
+}  // namespace VTR

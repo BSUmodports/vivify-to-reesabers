@@ -1,0 +1,440 @@
+#include "vtr/ReeSabers.hpp"
+
+#include <algorithm>
+#include <cctype>
+#include <cmath>
+#include <cstdio>
+#include <set>
+
+#include "vtr/Glb.hpp"
+#include "vtr/Paths.hpp"
+
+namespace vtr::reesabers {
+
+namespace {
+
+json::Value V3(float x, float y, float z) {
+  json::Value o = json::Value::MakeObject();
+  o.Set("x", x);
+  o.Set("y", y);
+  o.Set("z", z);
+  return o;
+}
+
+json::Value Rgba(float r, float g, float b, float a) {
+  json::Value o = json::Value::MakeObject();
+  o.Set("r", r);
+  o.Set("g", g);
+  o.Set("b", b);
+  o.Set("a", a);
+  return o;
+}
+
+json::Value Curve1(json::Value value) {
+  json::Value point = json::Value::MakeObject();
+  point.Set("time", 0.0);
+  point.Set("value", std::move(value));
+  json::Value c = json::Value::MakeObject();
+  c.Set("interpolationType", 0);
+  c.Set("controlPoints", json::Value(json::Array{std::move(point)}));
+  return c;
+}
+
+json::Value MappingBlock() {
+  json::Value m = json::Value::MakeObject();
+  m.Set("colorOverValue", Curve1(Rgba(1, 1, 1, 1)));
+  m.Set("alphaOverValue", Curve1(1.0));
+  m.Set("scaleOverValue", Curve1(1.0));
+  m.Set("valueFrom", 0.0);
+  m.Set("valueTo", 1.0);
+  return m;
+}
+
+json::Value Layout(float x, float y, float z, float w) {
+  json::Value o = json::Value::MakeObject();
+  o.Set("x", x);
+  o.Set("y", y);
+  o.Set("z", z);
+  o.Set("w", w);
+  return o;
+}
+
+json::Value Vec2(float x, float y) {
+  json::Value o = json::Value::MakeObject();
+  o.Set("x", x);
+  o.Set("y", y);
+  return o;
+}
+
+json::Value AnimationLayout() {
+  json::Value o = json::Value::MakeObject();
+  o.Set("totalFrames", 1);
+  o.Set("framesPerRow", 1);
+  o.Set("framesPerColumn", 1);
+  o.Set("frameDuration", 1.0);
+  return o;
+}
+
+// Common tail every exported module config carries (observed in all samples).
+void AddTail(json::Value& cfg, std::string const& name) {
+  cfg.Set("Enabled", true);
+  cfg.Set("Name", name);
+  cfg.Set("LocalTransform", Transform());
+  cfg.Set("ForceColorOverride", false);
+  json::Value co = json::Value::MakeObject();
+  co.Set("type", 0);
+  co.Set("hue", 0.0);
+  co.Set("saturation", 1.0);
+  co.Set("value", 1.0);
+  co.Set("hueShiftPerSecond", 0.0);
+  co.Set("fakeGlowMultiplier", 1.0);
+  co.Set("colorSource", 0);
+  cfg.Set("ColorOverride", std::move(co));
+}
+
+json::Value Module(char const* id, int version, json::Value config) {
+  json::Value m = json::Value::MakeObject();
+  m.Set("ModuleId", id);
+  m.Set("Version", version);
+  m.Set("Config", std::move(config));
+  m.Set("Children", json::Value::MakeArray());
+  return m;
+}
+
+std::string Lower(std::string s) {
+  for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+  return s;
+}
+
+std::string Fmt(float f) {
+  char buf[32];
+  std::snprintf(buf, sizeof(buf), "%.3g", f);
+  return buf;
+}
+
+}  // namespace
+
+json::Value Transform(index::Vec3 position, index::Vec3 rotation, index::Vec3 scale) {
+  json::Value t = json::Value::MakeObject();
+  t.Set("Position", V3(position.x, position.y, position.z));
+  t.Set("Rotation", V3(rotation.x, rotation.y, rotation.z));
+  t.Set("Scale", V3(scale.x, scale.y, scale.z));
+  return t;
+}
+
+json::Value CustomModelModule(std::string const& name, std::string const& modelId) {
+  // Field set and defaults as ReeSaber Studio's 0.4 "Model" template.
+  json::Value cfg = json::Value::MakeObject();
+  json::Value mesh = json::Value::MakeObject();
+  mesh.Set("modelId", modelId);
+  mesh.Set("scale", 1.0);
+  mesh.Set("inflate", 0.0);
+  mesh.Set("flipNormals", false);
+  mesh.Set("mirrorX", false);
+  mesh.Set("mirrorY", false);
+  mesh.Set("mirrorZ", false);
+  cfg.Set("MeshSettings", std::move(mesh));
+  AddTail(cfg, name);
+  json::Value mat = json::Value::MakeObject();
+  mat.Set("color", Rgba(1, 1, 1, 0));
+  mat.Set("reflectionColor", Rgba(1, 1, 1, 1));
+  mat.Set("envLightColor", Rgba(1, 1, 1, 1));
+  mat.Set("opacity", 1.0);
+  mat.Set("fresnelPower", 5.0);
+  mat.Set("metallic", 0.0);
+  mat.Set("roughness", 0.5);
+  mat.Set("envLightIntensity", 1.0);
+  mat.Set("reflectionIntensity", 1.0);
+  mat.Set("normalMapIntensity", 1.0);
+  mat.Set("sceneReflections", false);
+  mat.Set("sceneLights", false);
+  mat.Set("renderQueue", 2990);
+  mat.Set("cullMode", 0);
+  mat.Set("depthWrite", true);
+  mat.Set("opaque", true);
+  json::Value mask = json::Value::MakeObject();
+  mask.Set("driversMaskResolution", 32);
+  mask.Set("driversSampleMode", 0);
+  mask.Set("viewingAngleMappings", MappingBlock());
+  mask.Set("surfaceAngleMappings", MappingBlock());
+  json::Value drivers = json::Value::MakeArray();
+  for (int i = 0; i < 4; i++) {
+    json::Value d = json::Value::MakeObject();
+    d.Set("valueType", 0);
+    d.Set("increaseResistance", 0.0);
+    d.Set("decreaseResistance", 0.0);
+    d.Set("mappings", MappingBlock());
+    drivers.Push(std::move(d));
+  }
+  mask.Set("drivers", std::move(drivers));
+  mat.Set("maskSettings", std::move(mask));
+  cfg.Set("MaterialSettings", std::move(mat));
+  json::Value tex = json::Value::MakeObject();
+  for (char const* k : {"mainTextureId", "normalMapTextureId", "glowMapTextureId", "colorMapTextureId",
+                        "metallicMapTextureId", "roughnessMapTextureId", "opacityTextureId", "envMapTextureId"})
+    tex.Set(k, "None");
+  tex.Set("animationLayout", AnimationLayout());
+  tex.Set("tilingLayout", Layout(1, 1, 0, 0));
+  tex.Set("uvScroll", Vec2(0, 0));
+  tex.Set("opacityTilingLayout", Layout(1, 1, 0, 0));
+  tex.Set("opacityUvScroll", Vec2(0, 0));
+  tex.Set("mappingType", 0);
+  cfg.Set("TexturesSettings", std::move(tex));
+  return Module(kModuleCustomModel, 1, std::move(cfg));
+}
+
+TrailConversion ConvertTrail(TrailSource const& trail, Report& report, std::string const& subject) {
+  auto const& a = trail.assignment;
+  char const* feature = "trail";
+
+  // Beat Saber's own SaberTrail defaults, which Vivify keeps when a field is absent.
+  constexpr float kDefaultDuration = 0.4f;
+  constexpr int kDefaultGranularity = 60;
+
+  float length = kDefaultDuration;
+  if (a.duration && std::isfinite(*a.duration) && *a.duration > 0) {
+    length = std::clamp(*a.duration, 0.01f, 5.0f);
+    report.Property(feature, "trailDuration", PropertyStatus::Approximated,
+                    Fmt(*a.duration) + " s -> TrailLength " + Fmt(length) +
+                        " (assumes ReeSabers' TrailLength is the same time span; not yet verified in-game)");
+  } else {
+    report.Property(feature, "trailDuration", PropertyStatus::Approximated,
+                    "not set by the map; used Beat Saber's default " + Fmt(kDefaultDuration) + " s");
+  }
+
+  int vertical = kDefaultGranularity;
+  if (a.granularity && *a.granularity > 0) {
+    vertical = std::clamp(*a.granularity, 2, 200);
+    report.Property(feature, "trailGranularity", PropertyStatus::Approximated,
+                    std::to_string(*a.granularity) + " -> VerticalResolution " + std::to_string(vertical) +
+                        " (both set trail segment count)");
+  } else {
+    report.Property(feature, "trailGranularity", PropertyStatus::Approximated,
+                    "not set; VerticalResolution " + std::to_string(vertical) + " (Beat Saber default)");
+  }
+
+  if (a.samplingFrequency)
+    report.Property(feature, "trailSamplingFrequency", PropertyStatus::Skipped,
+                    std::to_string(*a.samplingFrequency) + " Hz: ReeSabers has no verified equivalent");
+
+  // Trail span along the blade. Vivify gives points in saber space (metres,
+  // +Z along the blade); ReeSabers' offset/width are fractions of its blade,
+  // whose default runs z = 0..1. VTR treats 1 m as one blade length.
+  int trailType = 1;  // full blade
+  float offset = 1.0f, width = 1.0f;
+  index::Vec3 pos{};
+  if (a.topPos && a.bottomPos) {
+    float top = a.topPos->z, bottom = a.bottomPos->z;
+    if (top < bottom) std::swap(top, bottom);
+    offset = std::clamp(top, -1.0f, 3.0f);
+    width = std::clamp(top - bottom, 0.001f, 3.0f);
+    pos.x = (a.topPos->x + a.bottomPos->x) * 0.5f;
+    pos.y = (a.topPos->y + a.bottomPos->y) * 0.5f;
+    report.Property(feature, "trailTopPos/trailBottomPos", PropertyStatus::Approximated,
+                    "z " + Fmt(bottom) + ".." + Fmt(top) + " m -> offset " + Fmt(offset) + ", width " + Fmt(width) +
+                        " (1 m = one ReeSabers blade length)");
+    if (std::fabs(pos.x) > 1e-4f || std::fabs(pos.y) > 1e-4f)
+      report.Property(feature, "trail x/y offset", PropertyStatus::Approximated,
+                      "moved with LocalTransform.Position (" + Fmt(pos.x) + ", " + Fmt(pos.y) + ")");
+  } else {
+    report.Property(feature, "trailTopPos/trailBottomPos", PropertyStatus::Approximated,
+                    "not set by the map; trail covers the full blade");
+  }
+
+  int blending = 0;  // additive glow, like Beat Saber's own trail
+  if (trail.materialFound && trail.material) {
+    std::string shader = Lower(trail.material->shader);
+    if (shader.find("multiply") != std::string::npos) blending = 2;
+    else if (shader.find("additive") == std::string::npos &&
+             (shader.find("alpha") != std::string::npos || shader.find("transparent") != std::string::npos))
+      blending = 1;
+    report.Property(feature, "trail shader", PropertyStatus::Approximated,
+                    "'" + trail.material->shader + "' -> ReeSabers trail material, blending " +
+                        (blending == 0 ? "additive" : blending == 1 ? "normal" : "multiply") +
+                        " (custom trail shaders are not reproduced)");
+    if (!trail.material->mainTextureName.empty())
+      report.Property(feature, "trail texture", PropertyStatus::Unsupported,
+                      "'" + trail.material->mainTextureName +
+                          "': no verified way to embed trail textures for ReeSabers on Quest yet");
+    if (trail.material->color)
+      report.Property(feature, "trail color", PropertyStatus::Skipped,
+                      "trail follows the saber color; material colors arrive with VTR 0.1.0");
+  } else {
+    report.Warn("trail.material_missing", subject,
+                "trail material '" + a.asset + "' was not found in the bundle; a default trail was used");
+    report.Property(feature, "trail material", PropertyStatus::Approximated,
+                    "'" + a.asset + "' not found; default additive trail");
+  }
+
+  json::Value cfg = json::Value::MakeObject();
+  json::Value mesh = json::Value::MakeObject();
+  mesh.Set("TrailLength", length);
+  mesh.Set("HorizontalResolution", 4);
+  mesh.Set("VerticalResolution", vertical);
+  cfg.Set("MeshSettings", std::move(mesh));
+  json::Value mat = json::Value::MakeObject();
+  mat.Set("trailType", trailType);
+  mat.Set("materialType", 0);
+  mat.Set("mappingType", 0);
+  mat.Set("offset", offset);
+  mat.Set("width", width);
+  mat.Set("distortionMultiplier", 1.0);
+  json::Value general = json::Value::MakeObject();
+  general.Set("customTextureId", "");
+  general.Set("opacityTextureId", "");
+  general.Set("animationLayout", AnimationLayout());
+  general.Set("tilingLayout", Layout(1, 1, 0, 0));
+  general.Set("uvScroll", Vec2(0, 0));
+  general.Set("blendingMode", blending);
+  general.Set("alwaysOnTop", false);
+  general.Set("renderQueue", 2999);
+  mat.Set("generalSettings", std::move(general));
+  json::Value mask = json::Value::MakeObject();
+  mask.Set("mainMaskResolution", 24);
+  mask.Set("driversMaskResolution", 16);
+  mask.Set("lengthMappings", MappingBlock());
+  mask.Set("widthMappings", MappingBlock());
+  mask.Set("driversSampleMode", 0);
+  mask.Set("viewingAngleMappings", MappingBlock());
+  mask.Set("surfaceAngleMappings", MappingBlock());
+  mask.Set("drivers", json::Value::MakeArray());
+  mat.Set("maskSettings", std::move(mask));
+  cfg.Set("MaterialSettings", std::move(mat));
+  AddTail(cfg, "Trail (Vivify)");
+  cfg.Set("LocalTransform", Transform(pos));
+  return {Module(kModuleSimpleTrail, 1, std::move(cfg))};
+}
+
+Package NewPackage(std::string const& presetName, std::string const& fileStem, std::string const& description) {
+  Package p;
+  p.presetName = presetName;
+  p.fileName = paths::Slug(fileStem, 64, "vtr-saber") + kPackageExtension;
+  json::Value preset = json::Value::MakeObject();
+  preset.Set("ModVersion", kPresetModVersion);
+  preset.Set("Version", 2);
+  json::Value root = json::Value::MakeObject();
+  root.Set("Type", kRootSaber);
+  root.Set("Description", description);
+  preset.Set("RootSettings", std::move(root));
+  preset.Set("LocalTransform", Transform());
+  json::Value saberRoot = json::Value::MakeObject();
+  saberRoot.Set("Type", kRootSaber);
+  saberRoot.Set("Modules", json::Value::MakeArray());
+  preset.Set("Roots", json::Value(json::Array{std::move(saberRoot)}));
+  p.preset = std::move(preset);
+  return p;
+}
+
+void AddModule(Package& pkg, json::Value module) {
+  auto* roots = pkg.preset.FindMut("Roots");
+  auto& root = roots->MutArray().front();
+  root.FindMut("Modules")->Push(std::move(module));
+}
+
+void Package::Finish() {
+  std::vector<zip::Entry> entries;
+  entries.push_back({"preset.json", json::Write(preset, true)});
+  for (auto const& g : geometry) entries.push_back(g);
+  bytes = zip::WriteStored(entries);
+}
+
+ValidationResult Validate(std::string const& packageBytes) {
+  ValidationResult r;
+  std::string error;
+  auto files = zip::ReadStored(packageBytes, error);
+  if (!files) {
+    r.error = "package archive: " + error;
+    return r;
+  }
+  auto it = files->find("preset.json");
+  if (it == files->end()) {
+    r.error = "package has no preset.json";
+    return r;
+  }
+  auto parsed = json::Parse(it->second);
+  if (!parsed.value) {
+    r.error = "preset.json: " + parsed.error;
+    return r;
+  }
+  auto const& preset = *parsed.value;
+  if (preset.GetNumber("Version").value_or(0) != 2) {
+    r.error = "preset.json Version must be 2 for the 0.4 package layout";
+    return r;
+  }
+  auto const* rootSettings = preset.Find("RootSettings");
+  if (rootSettings == nullptr || rootSettings->GetNumber("Type").value_or(-1) != kRootSaber) {
+    r.error = "preset root type is not Saber (0)";
+    return r;
+  }
+  auto const* roots = preset.Find("Roots");
+  if (roots == nullptr || !roots->IsArray() || roots->AsArray().empty()) {
+    r.error = "preset has no Roots";
+    return r;
+  }
+  std::set<std::string> referenced;
+  for (auto const& root : roots->AsArray()) {
+    auto const* modules = root.Find("Modules");
+    if (modules == nullptr || !modules->IsArray()) {
+      r.error = "root has no Modules array";
+      return r;
+    }
+    for (auto const& m : modules->AsArray()) {
+      r.modules++;
+      std::string id = m.GetString("ModuleId").value_or("");
+      auto const* cfg = m.Find("Config");
+      if (cfg == nullptr || !cfg->IsObject()) {
+        r.error = "module '" + id + "' has no Config";
+        return r;
+      }
+      if (id == kModuleCustomModel) {
+        r.models++;
+        auto const* ms = cfg->Find("MeshSettings");
+        std::string modelId = ms ? ms->GetString("modelId").value_or("") : "";
+        auto norm = paths::NormalizeRelative(modelId, 160);
+        if (!norm || *norm != modelId) {
+          r.error = "model id '" + modelId + "' is not a safe relative path";
+          return r;
+        }
+        auto g = files->find("geometry/" + modelId);
+        if (g == files->end()) {
+          r.error = "model '" + modelId + "' is missing from geometry/";
+          return r;
+        }
+        auto summary = glb::Inspect(g->second, error);
+        if (!summary) {
+          r.error = "model '" + modelId + "': " + error;
+          return r;
+        }
+        r.triangles += summary->triangles;
+        r.vertices += summary->vertices;
+        referenced.insert("geometry/" + modelId);
+      } else if (id == kModuleSimpleTrail) {
+        r.trails++;
+        auto const* ms = cfg->Find("MeshSettings");
+        double len = ms ? ms->GetNumber("TrailLength").value_or(-1) : -1;
+        if (!(len > 0)) {
+          r.error = "trail has no positive TrailLength";
+          return r;
+        }
+      } else {
+        r.error = "unexpected module id '" + id + "'";
+        return r;
+      }
+    }
+  }
+  for (auto const& [name, data] : *files) {
+    if (name == "preset.json") continue;
+    if (!referenced.count(name)) {
+      r.error = "unreferenced file '" + name + "' in package";
+      return r;
+    }
+  }
+  if (r.modules == 0) {
+    r.error = "preset has no modules";
+    return r;
+  }
+  r.ok = true;
+  return r;
+}
+
+}  // namespace vtr::reesabers

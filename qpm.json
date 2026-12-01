@@ -1,0 +1,36 @@
+{
+  "$schema": "https://raw.githubusercontent.com/QuestPackageManager/QPM.Package/refs/heads/main/qpm.schema.json",
+  "version": "0.3.0",
+  "sharedDir": "shared",
+  "dependenciesDir": "extern",
+  "info": {
+    "name": "VTR",
+    "id": "vtr",
+    "version": "0.0.2",
+    "url": "https://github.com/trail-b1az3r/vivify-to-reesabers",
+    "additionalData": {
+      "overrideSoName": "libvtr.so",
+      "cmake": true
+    }
+  },
+  "workspace": {
+    "scripts": {
+      "build": ["bash ./scripts/build.sh"],
+      "qmod": ["bash ./scripts/build.sh", "bash ./scripts/package-qmod.sh"]
+    },
+    "ndk": "^27.3.13750724",
+    "qmodIncludeDirs": ["./build", "./extern/libs"],
+    "qmodIncludeFiles": [],
+    "qmodOutput": "./VTR.qmod"
+  },
+  "dependencies": [
+    {"id": "beatsaber-hook", "versionRange": "^6.4.2", "additionalData": {}},
+    {"id": "bs-cordl", "versionRange": "4008.*", "additionalData": {}},
+    {"id": "custom-types", "versionRange": "^0.18.4", "additionalData": {}},
+    {"id": "bsml", "versionRange": "^0.4.55", "additionalData": {}},
+    {"id": "songcore", "versionRange": "^1.1.26", "additionalData": {}},
+    {"id": "web-utils", "versionRange": "^0.6.8", "additionalData": {}},
+    {"id": "paper2_scotland2", "versionRange": "^4.6.4", "additionalData": {}},
+    {"id": "scotland2", "versionRange": "^0.1.6", "additionalData": {"includeQmod": false}}
+  ]
+}

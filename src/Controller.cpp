@@ -1,0 +1,253 @@
+#include "VTR/Controller.hpp"
+
+#include <filesystem>
+#include <thread>
+
+#include "VTR/BundleExtractor.hpp"
+#include "VTR/Common.hpp"
+#include "VTR/Config.hpp"
+#include "bsml/shared/BSML/MainThreadScheduler.hpp"
+#include "songcore/shared/SongCore.hpp"
+#include "vtr/Hash.hpp"
+#include "vtr/Paths.hpp"
+
+namespace fs = std::filesystem;
+
+namespace VTR {
+
+namespace {
+void OnMain(std::function<void()> f) { BSML::MainThreadScheduler::Schedule(std::move(f)); }
+
+std::string Summary(vtr::ConversionResult const& r) {
+  std::string s;
+  switch (r.status) {
+    case vtr::ConversionStatus::Success: s = "Converted"; break;
+    case vtr::ConversionStatus::PartialSuccess: s = "Partly converted"; break;
+    case vtr::ConversionStatus::Failed: s = "Conversion failed"; break;
+  }
+  if (!r.packages.empty())
+    s += ": " + std::to_string(r.packages.size()) + " preset" + (r.packages.size() > 1 ? "s" : "") + " ready to try on";
+  return s;
+}
+
+// Results the Quest produced, in the formats the Unix parity harness reads,
+// so a real map can be turned into a fixture case and compared.
+void WriteParityExport(vtr::SaberSource const& source, vtr::ConversionResult const& result) {
+  fs::path dir = fs::path(kDataDir) / "results" / vtr::paths::Slug(source.mapFolderName, 64, "map");
+  std::string error;
+  vtr::paths::WriteFileAtomic(dir / "saber_source.json", vtr::json::Write(source.ToJson()), error);
+  vtr::paths::WriteFileAtomic(dir / "quest.json", vtr::json::Write(result.ToParityJson()), error);
+  vtr::paths::WriteFileAtomic(dir / "provenance.json", vtr::json::Write(result.provenance), error);
+  if (!error.empty()) Log.warn("parity export: {}", error);
+}
+}  // namespace
+
+Controller& Controller::Get() {
+  static Controller c;
+  return c;
+}
+
+void Controller::Subscribe(void* key, std::function<void()> onChange) { listeners_[key] = std::move(onChange); }
+void Controller::Unsubscribe(void* key) { listeners_.erase(key); }
+
+void Controller::Notify() {
+  auto copy = listeners_;
+  for (auto& [key, fn] : copy)
+    if (fn) fn();
+}
+
+void Controller::SetProgress(Phase phase, float fraction, std::string label) {
+  progress = {phase, std::clamp(fraction, 0.0f, 1.0f), std::move(label)};
+  Notify();
+}
+
+void Controller::RefreshEnvironment() {
+  env = DetectEnvironment();
+  Notify();
+}
+
+void Controller::CheckUpdates() {
+  if (!Config::Get().checkForUpdates || update.checked) return;
+  CheckForUpdate([this](UpdateInfo info) {
+    update = std::move(info);
+    Notify();
+  });
+}
+
+bool Controller::CanIndex() const { return !Busy() && env && env->GameSupported(); }
+
+std::string Controller::ConvertBlocker() const {
+  if (!env) return "Checking the game version";
+  if (!env->GameSupported()) return env->GameMessage();
+  if (!env->vivifyVersion) return "Vivify-Quest is not installed";
+  if (Busy()) return "Busy";
+  if (!index) return "Press Index first";
+  if (selected < 0 || selected >= static_cast<int>(index->maps.size())) return "Select a map";
+  auto const& m = index->maps[selected];
+  if (!m.eligible) return m.ineligibleReason;
+  return {};
+}
+
+bool Controller::CanConvert() const { return ConvertBlocker().empty(); }
+
+std::string Controller::TryOnBlocker() const {
+  if (!env || !env->GameSupported()) return "Unsupported game version";
+  if (env->reeSabers != vtr::version::DependencyState::Ok) return vtr::version::Describe(env->reeSabers);
+  if (Busy()) return "Busy";
+  if (!result || result->packages.empty()) return "Convert a map first";
+  return {};
+}
+
+bool Controller::CanTryOn() const { return TryOnBlocker().empty(); }
+
+std::vector<vtr::Diagnostic> Controller::Problems() const {
+  std::vector<vtr::Diagnostic> out;
+  if (env) {
+    if (!env->GameSupported()) out.push_back({vtr::Severity::Error, "env.game", "Beat Saber", env->GameMessage()});
+    if (!env->vivifyVersion)
+      out.push_back({vtr::Severity::Error, "env.vivify", "Vivify-Quest",
+                     "Vivify-Quest is not loaded. Install trail-b1az3r/vivify-quest to use VTR."});
+    if (env->reeSabers != vtr::version::DependencyState::Ok)
+      out.push_back({vtr::Severity::Error, "env.reesabers", "ReeSabers", vtr::version::Describe(env->reeSabers)});
+  }
+  if (index)
+    for (auto const& m : index->maps)
+      for (auto const& d : m.report.diagnostics) out.push_back(d);
+  if (result)
+    for (auto const& d : result->report.diagnostics)
+      if (d.severity != vtr::Severity::Info) out.push_back(d);
+  if (install.attempted && !install.ok)
+    out.push_back({vtr::Severity::Error, "install", "ReeSabers presets", install.message});
+  return out;
+}
+
+void Controller::StartIndex() {
+  if (!CanIndex()) return;
+  vtr::index::Options options;
+  for (auto const& root : SongCore::API::Loading::GetRootCustomLevelPaths()) options.roots.push_back(root);
+  for (auto const& root : SongCore::API::Loading::GetRootCustomWIPLevelPaths()) options.roots.push_back(root);
+  options.convertedRoot = fs::path(kVivifyConvertedDir);
+  cancel_ = false;
+  options.cancel = &cancel_;
+  status = "Indexing installed maps...";
+  SetProgress(Phase::Indexing, 0.0f, "Indexing maps");
+  std::thread([this, options]() mutable {
+    options.progress = [this](size_t done, size_t total) {
+      // Throttle UI updates to every 16 folders.
+      if (done % 16 != 0 && done != total) return;
+      float f = total ? static_cast<float>(done) / static_cast<float>(total) : 1.0f;
+      OnMain([this, f, done, total]() {
+        SetProgress(Phase::Indexing, f, "Indexing maps " + std::to_string(done) + "/" + std::to_string(total));
+      });
+    };
+    vtr::index::IndexResult r;
+    try {
+      r = vtr::index::IndexAll(options);
+    } catch (std::exception const& e) {
+      r.report.Error("index.exception", "index", std::string("Indexing failed: ") + e.what());
+    }
+    OnMain([this, r = std::move(r)]() mutable {
+      size_t eligible = r.EligibleCount(), vivify = r.maps.size();
+      index = std::move(r);
+      selected = -1;
+      if (vivify == 0) status = "No Vivify maps found in your custom levels.";
+      else if (eligible == 0) status = std::to_string(vivify) + " Vivify maps, none with a convertible custom saber.";
+      else status = std::to_string(eligible) + " of " + std::to_string(vivify) + " Vivify maps have custom sabers.";
+      SetProgress(Phase::Idle, 1.0f, "Index complete");
+    });
+  }).detach();
+}
+
+void Controller::Select(int i) {
+  selected = i;
+  Notify();
+}
+
+void Controller::StartConvert() {
+  if (!CanConvert()) return;
+  auto map = index->maps[selected];
+  auto bundle = *map.bundles.QuestBundle();
+  std::string origin = map.bundles.android ? "android" : "vivify-converted";
+  bool wantTrails = Config::Get().convertTrails;
+  install = {};
+  status = "Converting " + map.DisplayName() + "...";
+  SetProgress(Phase::Hashing, 0.0f, "Reading bundle");
+
+  // 1. Hash the bundle off the UI thread (provenance).
+  std::thread([this, map, bundle, origin, wantTrails]() {
+    std::string error;
+    auto sha = vtr::hash::Sha256File(bundle, 2ull * 1024 * 1024 * 1024, error);
+    OnMain([this, map, bundle, origin, wantTrails, sha = sha.value_or("")]() {
+      // 2. Read the prefab on the main thread (Unity API).
+      SetProgress(Phase::Extracting, 0.33f, "Reading saber prefab");
+      OnMain([this, map, bundle, origin, wantTrails, sha]() {
+        vtr::SaberSource source = ExtractSaberSource({map, bundle, origin, sha, wantTrails});
+        SetProgress(Phase::Converting, 0.66f, "Converting");
+        // 3. Convert off the UI thread.
+        std::thread([this, map, source = std::move(source), wantTrails]() {
+          vtr::ConvertOptions options;
+          options.vtrVersion = Version();
+          options.convertTrails = wantTrails;
+          vtr::ConversionResult r;
+          try {
+            r = vtr::Convert(map, source, options);
+            WriteParityExport(source, r);
+          } catch (std::exception const& e) {
+            r.status = vtr::ConversionStatus::Failed;
+            r.report.Error("convert.exception", map.folderName, std::string("Conversion failed: ") + e.what());
+          }
+          OnMain([this, map, r = std::move(r)]() mutable {
+            status = Summary(r);
+            resultMap = map.folderName;
+            result = std::move(r);
+            SetProgress(Phase::Idle, 1.0f, status);
+          });
+        }).detach();
+      });
+    });
+  }).detach();
+}
+
+void Controller::StartTryOn() {
+  if (!CanTryOn()) return;
+  auto packages = result->packages;
+  std::string map = resultMap;
+  SetProgress(Phase::Installing, 0.0f, "Installing preset");
+  std::thread([this, packages = std::move(packages), map]() {
+    InstallState state;
+    state.attempted = true;
+    state.ok = true;
+    vtr::OutputStore store(vtr::reesabers::kPresetsDir, kDataDir);
+    std::vector<vtr::OutputStore::InstallResult> done;
+    for (auto const& pkg : packages) {
+      auto r = store.Install(pkg, map);
+      if (!r.ok) {
+        state.ok = false;
+        state.message = pkg.fileName + ": " + r.error;
+        // Roll back this batch so a partial install never lingers.
+        for (auto it = done.rbegin(); it != done.rend(); ++it) {
+          std::string err;
+          store.Rollback(*it, err);
+        }
+        state.installedFiles.clear();
+        break;
+      }
+      done.push_back(r);
+      state.installedFiles.push_back(r.installed.filename().string());
+    }
+    if (state.ok) {
+      // ReeSabers is closed source and documents no in-session reload API.
+      // VTR does not change the active preset (so the current saber stays as it
+      // was) and does not claim restartless try-on until verified in-game.
+      state.message = "Installed in ReeSabers' presets. Select it in ReeSabers' preset list. VTR has not yet verified "
+                      "that ReeSabers lists new presets without a game restart.";
+    }
+    OnMain([this, state = std::move(state)]() {
+      install = state;
+      status = state.ok ? "Preset installed" : "Install failed; nothing was changed";
+      SetProgress(Phase::Idle, 1.0f, status);
+    });
+  }).detach();
+}
+
+}  // namespace VTR

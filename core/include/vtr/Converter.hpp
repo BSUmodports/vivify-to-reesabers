@@ -1,0 +1,51 @@
+#pragma once
+// Saber conversion pipeline (VTR 0.0.1 models, 0.0.2 trails). Pure and
+// platform-independent: the Quest mod and the Unix parity harness call this
+// same function with the same SaberSource, so their results are comparable.
+
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "vtr/Diagnostics.hpp"
+#include "vtr/MapIndex.hpp"
+#include "vtr/Metrics.hpp"
+#include "vtr/ReeSabers.hpp"
+#include "vtr/SaberSource.hpp"
+
+namespace vtr {
+
+struct ConvertOptions {
+  std::string vtrVersion = "0.0.0";
+  bool convertModels = true;  // 0.0.1
+  bool convertTrails = true;  // 0.0.2
+};
+
+enum class ConversionStatus { Success, PartialSuccess, Failed };
+char const* ToString(ConversionStatus s);
+
+// What the preview renders: the converted geometry (Unity space), one entry
+// per output model module.
+struct PreviewModel {
+  std::string hand;  // "left" / "right" / "both"
+  MeshData mesh;     // one submesh per module
+};
+
+struct ConversionResult {
+  ConversionStatus status = ConversionStatus::Failed;
+  std::vector<reesabers::Package> packages;
+  std::vector<reesabers::ValidationResult> validations;
+  std::vector<PreviewModel> preview;
+  metrics::Metrics metrics;
+  Report report;
+  json::Value provenance;
+
+  // Normalised result for CLI/Quest parity comparison: package and model
+  // hashes, counts, metric values and diagnostic/property codes. Excludes
+  // absolute paths, timestamps and anything platform-specific.
+  json::Value ToParityJson() const;
+};
+
+ConversionResult Convert(index::MapEntry const& map, SaberSource const& source, ConvertOptions const& options);
+
+}  // namespace vtr

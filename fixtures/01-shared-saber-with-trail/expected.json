@@ -1,0 +1,51 @@
+{
+  "format": "vtr-parity/1",
+  "status": "success",
+  "packages": [
+    {
+      "file": "VTR_Shared_Saber.reesaber",
+      "presetSha256": "e02539c5311550798fc8ba1ed40a5223e08448d634a40a144ff60cdf9e0d75ad",
+      "geometry": [
+        {
+          "name": "geometry/saber-0.glb",
+          "sha256": "e14338a5dd60e2ba32b2a13348e58d0208d1455c8421b88566b7e6902b9689e5"
+        },
+        {
+          "name": "geometry/saber-1.glb",
+          "sha256": "6400f2000f3958d525f2466abd5933144e8fdf1206387e3d1da85b059ed55d28"
+        }
+      ],
+      "modules": 3,
+      "trails": 1
+    }
+  ],
+  "metrics": {
+    "triangles": 36,
+    "polygons": 18,
+    "vertices": 32,
+    "convertedShaderCount": 2,
+    "sourceShaderCount": 3,
+    "fpsEstimate": {
+      "costMs": 0.361,
+      "budgetPercent": 3.2,
+      "estimatedFps": 90,
+      "basis": "Estimate, not a measurement: Quest 2 at 90 Hz, ~1.2M triangles per frame, 0.02 ms per draw, 0.12 ms per trail, 9 ms baseline for the rest of the map."
+    }
+  },
+  "diagnostics": [],
+  "properties": [
+    "model:geometry:converted",
+    "model:materials:approximated",
+    "model:colors:skipped",
+    "trail:trailDuration:approximated",
+    "trail:trailGranularity:approximated",
+    "trail:trailSamplingFrequency:skipped",
+    "trail:trailTopPos/trailBottomPos:approximated",
+    "trail:trail shader:approximated",
+    "trail:trail color:skipped"
+  ],
+  "index": {
+    "eligible": true,
+    "sabers": 2
+  }
+}

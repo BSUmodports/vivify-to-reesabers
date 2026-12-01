@@ -1,0 +1,32 @@
+{
+ "version": "3.3.0",
+ "colorNotes": [],
+ "customData": {
+  "customEvents": [
+   {
+    "b": 0,
+    "t": "AssignObjectPrefab",
+    "d": {
+     "saber": {
+      "type": "Both",
+      "asset": "assets/sabers/saber.prefab",
+      "trailAsset": "assets/sabers/trail.mat",
+      "trailTopPos": [
+       0,
+       0,
+       1
+      ],
+      "trailBottomPos": [
+       0,
+       0,
+       0.1
+      ],
+      "trailDuration": 0.25,
+      "trailSamplingFrequency": 60,
+      "trailGranularity": 80
+     }
+    }
+   }
+  ]
+ }
+}

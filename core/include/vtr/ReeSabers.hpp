@@ -1,0 +1,73 @@
+#pragma once
+// ReeSabers output adapter: the only place that knows ReeSabers' preset layout.
+//
+// ReeSabers is closed source. Everything here is derived from observable,
+// version-stamped artefacts, not from a published schema:
+//  * Quest preset folder: /sdcard/ModData/com.beatgames.beatsaber/Mods/ReeSabers/Presets/
+//    (fileCopies destination in the generated preset QMODs of SyncBS/SY-Sabers).
+//  * Module ids and config keys: real exported presets (ModVersion 0.3.9 and
+//    0.3.18 in SyncBS/SY-Sabers and iza-ttv/ReeSabers-presets).
+//  * 0.4 layout (Version 2, RootSettings.Type, Roots[], reezonate.custom-model
+//    with MeshSettings.modelId naming a .glb under geometry/ inside a stored
+//    .reesaber zip): ReeSaber Studio's exporter, a community tool.
+// The format is therefore marked UNVERIFIED until a preset written by VTR has
+// been loaded by a real ReeSabers 0.4.0+ install on Quest (docs/VERIFICATION.md).
+
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "vtr/Diagnostics.hpp"
+#include "vtr/Json.hpp"
+#include "vtr/SaberSource.hpp"
+#include "vtr/Zip.hpp"
+
+namespace vtr::reesabers {
+
+inline constexpr char const* kPresetsDir = "/sdcard/ModData/com.beatgames.beatsaber/Mods/ReeSabers/Presets";
+inline constexpr char const* kPresetModVersion = "0.4.0";
+inline constexpr char const* kPackageExtension = ".reesaber";
+inline constexpr bool kFormatVerifiedInGame = false;
+
+inline constexpr char const* kModuleCustomModel = "reezonate.custom-model";
+inline constexpr char const* kModuleSimpleTrail = "reezonate.simple-trail";
+inline constexpr int kRootSaber = 0;
+
+json::Value Transform(index::Vec3 position = {}, index::Vec3 rotationEuler = {}, index::Vec3 scale = {1, 1, 1});
+
+// A reezonate.custom-model module showing geometry/<modelId>.
+json::Value CustomModelModule(std::string const& name, std::string const& modelId);
+
+struct TrailConversion {
+  json::Value module;  // reezonate.simple-trail
+};
+
+// Converts one Vivify trail (AssignObjectPrefab saber.trail*) into a
+// reezonate.simple-trail module, recording the fate of every property.
+TrailConversion ConvertTrail(TrailSource const& trail, Report& report, std::string const& subject);
+
+struct Package {
+  std::string presetName;
+  std::string fileName;  // "<slug>.reesaber"
+  json::Value preset;    // preset.json
+  std::vector<zip::Entry> geometry;  // geometry/<id>.glb
+  std::string bytes;     // the .reesaber archive, filled by Finish()
+  void Finish();
+};
+
+Package NewPackage(std::string const& presetName, std::string const& fileStem, std::string const& description);
+void AddModule(Package& pkg, json::Value module);
+
+struct ValidationResult {
+  bool ok = false;
+  std::string error;
+  size_t modules = 0, models = 0, trails = 0;
+  size_t triangles = 0, vertices = 0;
+};
+
+// Re-reads finished package bytes and checks: stored zip with safe names,
+// preset.json parses, Version 2 / saber root, known module ids, every
+// modelId resolves to a valid .glb inside geometry/, no stray files.
+ValidationResult Validate(std::string const& packageBytes);
+
+}  // namespace vtr::reesabers
