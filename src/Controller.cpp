@@ -10,6 +10,7 @@
 #include "songcore/shared/SongCore.hpp"
 #include "vtr/Hash.hpp"
 #include "vtr/Paths.hpp"
+#include "vtr/UnityBundle.hpp"
 
 namespace fs = std::filesystem;
 
@@ -177,11 +178,38 @@ void Controller::StartConvert() {
   std::thread([this, map, bundle, origin, wantTrails]() {
     std::string error;
     auto sha = vtr::hash::Sha256File(bundle, 2ull * 1024 * 1024 * 1024, error);
-    OnMain([this, map, bundle, origin, wantTrails, sha = sha.value_or("")]() {
+    // Map bundles almost never have readable meshes, so Unity would refuse to
+    // hand over their vertices. Make a VTR-owned copy with every Mesh marked
+    // readable and load that instead; the map's own file is only read.
+    OnMain([this]() { SetProgress(Phase::Hashing, 0.15f, "Preparing a readable copy of the bundle"); });
+    fs::path copy = fs::path(kDataDir) / "work" /
+                    (vtr::paths::Slug(map.folderName, 48, "map") + "-" + sha.value_or("nohash").substr(0, 12) + ".vivify");
+    vtr::unity::BundleSummary summary;
+    try {
+      summary = vtr::unity::MakeReadableCopy(bundle, copy);
+    } catch (std::exception const& e) {
+      summary.ok = false;
+      summary.error = e.what();
+    }
+    Log.info("Readable copy of {}: ok={} meshes={} patched={} alreadyReadable={} unlocated={} {}", bundle.string(),
+             summary.ok, summary.meshes, summary.meshesPatched, summary.meshesAlreadyReadable,
+             summary.meshesWithoutTypeTree, summary.error);
+    OnMain([this, map, bundle, origin, wantTrails, sha = sha.value_or(""), copy, summary]() {
       // 2. Read the prefab on the main thread (Unity API).
       SetProgress(Phase::Extracting, 0.33f, "Reading saber prefab");
-      OnMain([this, map, bundle, origin, wantTrails, sha]() {
-        vtr::SaberSource source = ExtractSaberSource({map, bundle, origin, sha, wantTrails});
+      OnMain([this, map, bundle, origin, wantTrails, sha, copy, summary]() {
+        vtr::SaberSource source =
+            ExtractSaberSource({map, bundle, summary.ok ? copy : fs::path(), origin, sha, wantTrails});
+        std::error_code ec;
+        fs::remove(copy, ec);  // only needed while the prefab is read
+        if (!summary.ok)
+          source.extraction.Warn("extract.readable_copy", map.folderName,
+                                 "Could not prepare a readable copy of the bundle (" + summary.error +
+                                     "); meshes that are not Read/Write enabled cannot be converted");
+        else if (summary.meshesWithoutTypeTree > 0)
+          source.extraction.Warn("extract.mesh_flags", map.folderName,
+                                 std::to_string(summary.meshesWithoutTypeTree) +
+                                     " mesh(es) could not be marked readable (the bundle has no type information)");
         SetProgress(Phase::Converting, 0.66f, "Converting");
         // 3. Convert off the UI thread.
         std::thread([this, map, source = std::move(source), wantTrails]() {

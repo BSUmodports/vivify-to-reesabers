@@ -359,9 +359,25 @@ void RightViewController::Refresh() {
   }
   bool hasModel = r && !r->preview.empty();
   gRight.placeholder->get_gameObject()->SetActive(!hasModel);
-  if (r && !hasModel)
-    gRight.placeholder->set_text(r->packages.empty() ? "<color=#ff6060>No output</color>"
-                                                     : "<color=#aaaaaa>Trail only (no model)</color>");
+  if (r && !hasModel) {
+    // Say why there is no model: the first model error, else the first
+    // renderer that could not be converted.
+    std::string why;
+    for (auto const& d : r->report.diagnostics)
+      if (d.severity == vtr::Severity::Error && (d.code.starts_with("model.") || d.code.starts_with("mesh.") ||
+                                                 d.code.starts_with("extract."))) {
+        why = d.message;
+        break;
+      }
+    if (why.empty())
+      for (auto const& p : r->report.properties)
+        if (p.feature == "model" && p.status == vtr::PropertyStatus::Unsupported) {
+          why = p.property;
+          break;
+        }
+    std::string head = r->packages.empty() ? "<color=#ff6060>No output</color>" : "<color=#ffd060>Trail only: no model converted</color>";
+    gRight.placeholder->set_text(head + (why.empty() ? "" : "\n<size=80%>" + why + "</size>"));
+  }
 
   auto na = [](std::optional<size_t> const& v) { return v ? Count(*v) : std::string("N/A"); };
   auto const& m = r ? r->metrics : vtr::metrics::Metrics{};

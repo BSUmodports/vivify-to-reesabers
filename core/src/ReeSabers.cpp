@@ -7,6 +7,7 @@
 #include <set>
 
 #include "vtr/Glb.hpp"
+#include "vtr/Hash.hpp"
 #include "vtr/Paths.hpp"
 
 namespace vtr::reesabers {
@@ -106,6 +107,21 @@ std::string Lower(std::string s) {
   return s;
 }
 
+// Every "...TextureId" string in a module config, recursively.
+void CollectTextureIds(json::Value const& v, std::vector<std::string>& out) {
+  if (v.IsArray()) {
+    for (auto const& x : v.AsArray()) CollectTextureIds(x, out);
+  } else if (v.IsObject()) {
+    for (auto const& [k, x] : v.AsObject()) {
+      if (x.IsString() && k.size() >= 9 && k.compare(k.size() - 9, 9, "TextureId") == 0) {
+        if (!x.AsString().empty() && x.AsString() != "None") out.push_back(x.AsString());
+      } else {
+        CollectTextureIds(x, out);
+      }
+    }
+  }
+}
+
 std::string Fmt(float f) {
   char buf[32];
   std::snprintf(buf, sizeof(buf), "%.3g", f);
@@ -122,7 +138,7 @@ json::Value Transform(index::Vec3 position, index::Vec3 rotation, index::Vec3 sc
   return t;
 }
 
-json::Value CustomModelModule(std::string const& name, std::string const& modelId) {
+json::Value CustomModelModule(std::string const& name, std::string const& modelId, std::string const& textureId) {
   // Field set and defaults as ReeSaber Studio's 0.4 "Model" template.
   json::Value cfg = json::Value::MakeObject();
   json::Value mesh = json::Value::MakeObject();
@@ -173,6 +189,7 @@ json::Value CustomModelModule(std::string const& name, std::string const& modelI
   for (char const* k : {"mainTextureId", "normalMapTextureId", "glowMapTextureId", "colorMapTextureId",
                         "metallicMapTextureId", "roughnessMapTextureId", "opacityTextureId", "envMapTextureId"})
     tex.Set(k, "None");
+  if (!textureId.empty()) tex.Set("mainTextureId", textureId);
   tex.Set("animationLayout", AnimationLayout());
   tex.Set("tilingLayout", Layout(1, 1, 0, 0));
   tex.Set("uvScroll", Vec2(0, 0));
@@ -183,7 +200,16 @@ json::Value CustomModelModule(std::string const& name, std::string const& modelI
   return Module(kModuleCustomModel, 1, std::move(cfg));
 }
 
-TrailConversion ConvertTrail(TrailSource const& trail, Report& report, std::string const& subject) {
+std::string AddTexture(Package& pkg, std::string const& name, std::string const& png) {
+  std::string digest = hash::Sha256Hex(png);
+  for (auto const& t : pkg.textures)
+    if (hash::Sha256Hex(t.data) == digest) return t.name.substr(std::string("textures/").size());
+  std::string id = paths::Slug(name, 40, "texture") + "-" + digest.substr(0, 8) + ".png";
+  pkg.textures.push_back({"textures/" + id, png});
+  return id;
+}
+
+TrailConversion ConvertTrail(TrailSource const& trail, Report& report, std::string const& subject, Package* pkg) {
   auto const& a = trail.assignment;
   char const* feature = "trail";
 
@@ -241,6 +267,7 @@ TrailConversion ConvertTrail(TrailSource const& trail, Report& report, std::stri
                     "not set by the map; trail covers the full blade");
   }
 
+  std::string textureId;
   int blending = 0;  // additive glow, like Beat Saber's own trail
   if (trail.materialFound && trail.material) {
     std::string shader = Lower(trail.material->shader);
@@ -252,10 +279,18 @@ TrailConversion ConvertTrail(TrailSource const& trail, Report& report, std::stri
                     "'" + trail.material->shader + "' -> ReeSabers trail material, blending " +
                         (blending == 0 ? "additive" : blending == 1 ? "normal" : "multiply") +
                         " (custom trail shaders are not reproduced)");
-    if (!trail.material->mainTextureName.empty())
-      report.Property(feature, "trail texture", PropertyStatus::Unsupported,
-                      "'" + trail.material->mainTextureName +
-                          "': no verified way to embed trail textures for ReeSabers on Quest yet");
+    if (!trail.material->mainTextureName.empty()) {
+      if (pkg != nullptr && !trail.material->mainTexturePng.empty()) {
+        textureId = AddTexture(*pkg, trail.material->mainTextureName, trail.material->mainTexturePng);
+        report.Property(feature, "trail texture", PropertyStatus::Approximated,
+                        "'" + trail.material->mainTextureName + "' embedded as " + textureId +
+                            (trail.material->mainTextureDownscaled ? " (downscaled to 1024 px)" : "") +
+                            "; the map shader's own UV/animation effects are not reproduced");
+      } else {
+        report.Property(feature, "trail texture", PropertyStatus::Unsupported,
+                        "'" + trail.material->mainTextureName + "' could not be read from the bundle");
+      }
+    }
     if (trail.material->color)
       report.Property(feature, "trail color", PropertyStatus::Skipped,
                       "trail follows the saber color; material colors arrive with VTR 0.1.0");
@@ -280,7 +315,7 @@ TrailConversion ConvertTrail(TrailSource const& trail, Report& report, std::stri
   mat.Set("width", width);
   mat.Set("distortionMultiplier", 1.0);
   json::Value general = json::Value::MakeObject();
-  general.Set("customTextureId", "");
+  general.Set("customTextureId", textureId);
   general.Set("opacityTextureId", "");
   general.Set("animationLayout", AnimationLayout());
   general.Set("tilingLayout", Layout(1, 1, 0, 0));
@@ -335,6 +370,7 @@ void Package::Finish() {
   std::vector<zip::Entry> entries;
   entries.push_back({"preset.json", json::Write(preset, true)});
   for (auto const& g : geometry) entries.push_back(g);
+  for (auto const& t : textures) entries.push_back(t);
   bytes = zip::WriteStored(entries);
 }
 
@@ -373,6 +409,25 @@ ValidationResult Validate(std::string const& packageBytes) {
   }
   std::set<std::string> referenced;
   for (auto const& root : roots->AsArray()) {
+    std::vector<std::string> textureIds;
+    if (auto const* mods = root.Find("Modules")) CollectTextureIds(*mods, textureIds);
+    for (auto const& id : textureIds) {
+      auto norm = paths::NormalizeRelative(id, 160);
+      if (!norm || *norm != id) {
+        r.error = "texture id '" + id + "' is not a safe relative path";
+        return r;
+      }
+      auto t = files->find("textures/" + id);
+      if (t == files->end()) {
+        r.error = "texture '" + id + "' is missing from textures/";
+        return r;
+      }
+      if (t->second.size() < 8 || t->second.compare(0, 8, "\x89PNG\r\n\x1a\n") != 0) {
+        r.error = "texture '" + id + "' is not a PNG";
+        return r;
+      }
+      if (referenced.insert("textures/" + id).second) r.textures++;
+    }
     auto const* modules = root.Find("Modules");
     if (modules == nullptr || !modules->IsArray()) {
       r.error = "root has no Modules array";

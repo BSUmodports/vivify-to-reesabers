@@ -10,8 +10,11 @@ case, regenerate expected results with:
 
 and review the diff before committing.
 """
+import base64
 import json
 import math
+import struct
+import zlib
 import os
 import shutil
 import sys
@@ -77,8 +80,20 @@ def box(cx, cy, cz, sx, sy, sz, name="Hilt"):
     return {"name": name, "positions": p, "normals": [], "uv0": [], "submeshes": [idx]}
 
 
-def material(name, shader, color=None, tex=""):
-    return {"name": name, "shader": shader, "color": color, "mainTextureName": tex, "mainTextureReadable": False}
+def tiny_png(rgba=(255, 128, 0, 255), w=2, h=2):
+    """A small valid PNG, standing in for the texture the Quest reads back from the GPU."""
+    raw = b"".join(b"\x00" + bytes(rgba) * w for _ in range(h))
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0)) +
+            chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b""))
+
+
+def material(name, shader, color=None, tex="", png=None):
+    m = {"name": name, "shader": shader, "color": color, "mainTextureName": tex, "mainTextureReadable": False}
+    if png is not None:
+        m["mainTexturePng"] = base64.b64encode(png).decode()
+    return m
 
 
 def hand(asset, parts, materials, skipped=None, found=True):
@@ -91,10 +106,10 @@ def part(name, mesh, mats, skinned=False):
 
 
 def trail(asset="assets/sabers/trail.mat", top=(0, 0, 1), bottom=(0, 0, 0.1), duration=0.25,
-          sampling=60, granularity=80, shader="Custom/TrailAdditive", found=True, tex=""):
+          sampling=60, granularity=80, shader="Custom/TrailAdditive", found=True, tex="", png=None):
     return {"asset": asset, "topPos": list(top), "bottomPos": list(bottom), "duration": duration,
             "samplingFrequency": sampling, "granularity": granularity, "materialFound": found,
-            "material": material("Trail", shader, [1, 1, 1, 1], tex) if found else None}
+            "material": material("Trail", shader, [1, 1, 1, 1], tex, png) if found else None}
 
 
 def source(folder, song, left=None, right=None, left_trail=None, right_trail=None):
@@ -125,10 +140,10 @@ def write_case(name, info, diffs, src, bundle=True):
 def main():
     os.makedirs(ROOT, exist_ok=True)
     blade_mat = material("BladeGlow", "Custom/Glowing", [1, 0.2, 0.2, 1])
-    hilt_mat = material("Hilt", "Standard", [0.2, 0.2, 0.2, 1], "hilt_albedo")
+    hilt_mat = material("Hilt", "Standard", [0.2, 0.2, 0.2, 1], "hilt_albedo", tiny_png((60, 60, 60, 255)))
 
-    # 1. One saber for both hands with a trail (0.0.1 model + 0.0.2 trail).
-    t = trail()
+    # 1. One saber for both hands with a textured trail (0.0.1 model + 0.0.2 trail).
+    t = trail(tex="trail_gradient", png=tiny_png((255, 255, 255, 0), 4, 1))
     saber = {"type": "Both", "asset": "assets/sabers/saber.prefab", "trailAsset": t["asset"],
              "trailTopPos": t["topPos"], "trailBottomPos": t["bottomPos"], "trailDuration": t["duration"],
              "trailSamplingFrequency": t["samplingFrequency"], "trailGranularity": t["granularity"]}

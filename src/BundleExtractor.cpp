@@ -8,6 +8,14 @@
 #include "UnityEngine/AssetBundle.hpp"
 #include "UnityEngine/Color.hpp"
 #include "UnityEngine/GameObject.hpp"
+#include "UnityEngine/Graphics.hpp"
+#include "UnityEngine/ImageConversion.hpp"
+#include "UnityEngine/Rect.hpp"
+#include "UnityEngine/RenderTexture.hpp"
+#include "UnityEngine/RenderTextureFormat.hpp"
+#include "UnityEngine/RenderTextureReadWrite.hpp"
+#include "UnityEngine/Texture2D.hpp"
+#include "UnityEngine/TextureFormat.hpp"
 #include "UnityEngine/Material.hpp"
 #include "UnityEngine/Mesh.hpp"
 #include "UnityEngine/MeshFilter.hpp"
@@ -97,6 +105,38 @@ std::string NodePath(UnityEngine::Transform* node, UnityEngine::Transform* root)
   return path.empty() ? static_cast<std::string>(root->get_name()) : path;
 }
 
+// Reads any texture's pixels through the GPU: blit into a render texture and
+// read that back. Works for compressed (ASTC/ETC) and non-readable textures,
+// which is what map bundles contain. Returns PNG bytes, or "" on failure.
+constexpr int kMaxTextureSize = 1024;
+
+std::string TextureToPng(UnityEngine::Texture* tex, bool& downscaled) {
+  int w = tex->get_width(), h = tex->get_height();
+  if (w <= 0 || h <= 0) return {};
+  downscaled = false;
+  if (w > kMaxTextureSize || h > kMaxTextureSize) {
+    float s = static_cast<float>(kMaxTextureSize) / static_cast<float>(std::max(w, h));
+    w = std::max(1, static_cast<int>(w * s));
+    h = std::max(1, static_cast<int>(h * s));
+    downscaled = true;
+  }
+  auto rt = UnityEngine::RenderTexture::GetTemporary(w, h, 0, UnityEngine::RenderTextureFormat::ARGB32,
+                                                     UnityEngine::RenderTextureReadWrite::sRGB);
+  if (!rt) return {};
+  auto previous = UnityEngine::RenderTexture::get_active();
+  UnityEngine::Graphics::Blit(tex, rt.unsafePtr());
+  UnityEngine::RenderTexture::set_active(rt.unsafePtr());
+  auto* readback = UnityEngine::Texture2D::New_ctor(w, h, UnityEngine::TextureFormat::RGBA32, false, false);
+  readback->ReadPixels(UnityEngine::Rect(0, 0, static_cast<float>(w), static_cast<float>(h)), 0, 0);
+  readback->Apply();
+  UnityEngine::RenderTexture::set_active(previous.unsafePtr());
+  UnityEngine::RenderTexture::ReleaseTemporary(rt.unsafePtr());
+  auto png = UnityEngine::ImageConversion::EncodeToPNG(readback);
+  UnityEngine::Object::Destroy(readback);
+  if (!png || png.size() == 0) return {};
+  return std::string(reinterpret_cast<char const*>(png.begin()), png.size());
+}
+
 vtr::MaterialInfo ReadMaterial(UnityEngine::Material* material) {
   vtr::MaterialInfo info;
   info.name = static_cast<std::string>(material->get_name());
@@ -106,12 +146,23 @@ vtr::MaterialInfo ReadMaterial(UnityEngine::Material* material) {
     auto c = material->GetColor("_Color");
     info.color = vtr::Color{c.r, c.g, c.b, c.a};
   }
-  if (material->HasProperty("_MainTex")) {
-    auto tex = material->get_mainTexture();
-    if (tex) {
-      info.mainTextureName = static_cast<std::string>(tex->get_name());
-      info.mainTextureReadable = tex->get_isReadable();
-    }
+  // _MainTex first; custom map shaders often name their texture differently,
+  // so fall back to the first texture property that is set.
+  UnityW<UnityEngine::Texture> tex;
+  if (material->HasProperty("_MainTex")) tex = material->get_mainTexture();
+  if (!tex) {
+    auto names = material->GetTexturePropertyNames();
+    if (names)
+      for (auto const& n : names) {
+        tex = material->GetTexture(n);
+        if (tex) break;
+      }
+  }
+  if (tex) {
+    info.mainTextureName = static_cast<std::string>(tex->get_name());
+    if (info.mainTextureName.empty()) info.mainTextureName = info.name + "_texture";
+    info.mainTextureReadable = tex->get_isReadable();
+    info.mainTexturePng = TextureToPng(tex.unsafePtr(), info.mainTextureDownscaled);
   }
   return info;
 }
@@ -289,11 +340,16 @@ vtr::SaberSource ExtractSaberSource(ExtractRequest const& request) {
   if (probe.empty() && left && left->trail) probe = left->trail->asset;
 
   bool owned = true;
-  auto bundle = UnityEngine::AssetBundle::LoadFromFile(request.bundle.string());
+  std::filesystem::path load = request.loadPath.empty() ? request.bundle : request.loadPath;
+  auto bundle = UnityEngine::AssetBundle::LoadFromFile(load.string());
   UnityEngine::AssetBundle* b = bundle.unsafePtr();
   if (!bundle) {
     owned = false;
     b = probe.empty() ? nullptr : FindLoadedBundleWith(probe);
+    if (b != nullptr)
+      source.extraction.Warn("extract.bundle_in_use", source.bundleFile,
+                             "Vivify still has this map's bundle loaded, so VTR read Vivify's copy, whose meshes are "
+                             "usually not readable. Restart the game and convert before playing the map.");
   }
   if (b == nullptr) {
     source.extraction.Error("extract.bundle", source.bundleFile,

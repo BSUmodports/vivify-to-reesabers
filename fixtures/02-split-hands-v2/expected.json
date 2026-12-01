@@ -11,6 +11,7 @@
           "sha256": "c03ec2c82cfd0d4fe2900460dd2f7fd526e8547a9a59d390bf235127c5792587"
         }
       ],
+      "textures": [],
       "modules": 1,
       "trails": 0
     },
@@ -23,6 +24,7 @@
           "sha256": "ba2589ddfa96bb8bcfdded5051aec21fc7c45a38a9a3636759a84b8389668e53"
         }
       ],
+      "textures": [],
       "modules": 1,
       "trails": 0
     }

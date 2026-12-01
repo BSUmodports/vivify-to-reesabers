@@ -2,6 +2,8 @@
 
 #include <cmath>
 
+#include "vtr/Hash.hpp"
+
 namespace vtr {
 
 size_t MeshData::TriangleCount() const {
@@ -66,6 +68,8 @@ json::Value MaterialJson(MaterialInfo const& m) {
   o.Set("color", m.color ? ColorJson(*m.color) : json::Value());
   o.Set("mainTextureName", m.mainTextureName);
   o.Set("mainTextureReadable", m.mainTextureReadable);
+  o.Set("mainTexturePng", m.mainTexturePng.empty() ? json::Value() : json::Value(hash::Base64Encode(m.mainTexturePng)));
+  o.Set("mainTextureDownscaled", m.mainTextureDownscaled);
   return o;
 }
 
@@ -76,6 +80,8 @@ MaterialInfo MaterialFrom(json::Value const& v) {
   m.color = ColorFrom(v.Find("color"));
   m.mainTextureName = v.GetString("mainTextureName").value_or("");
   if (auto const* r = v.Find("mainTextureReadable")) m.mainTextureReadable = r->AsBool();
+  if (auto png = v.GetString("mainTexturePng")) m.mainTexturePng = hash::Base64Decode(*png).value_or("");
+  if (auto const* d = v.Find("mainTextureDownscaled")) m.mainTextureDownscaled = d->AsBool();
   return m;
 }
 

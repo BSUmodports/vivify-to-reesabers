@@ -17,6 +17,7 @@
 #include "vtr/Metrics.hpp"
 #include "vtr/OutputStore.hpp"
 #include "vtr/Paths.hpp"
+#include "vtr/UnityBundle.hpp"
 #include "vtr/ReeSabers.hpp"
 #include "vtr/Version.hpp"
 #include "vtr/Zip.hpp"
@@ -544,6 +545,218 @@ TEST(OutputStoreOwnershipAndRollback) {
   CHECK(fresh.ok);
   CHECK(store.Rollback(fresh, err));
   CHECK(!fs::exists(fresh.installed));
+}
+
+// --------------------------------------------------------------------------- textures
+// A real 1x1 PNG.
+std::string const kPng = std::string("\x89PNG\r\n\x1a\n", 8) +
+                         *hash::Base64Decode("AAAADUlIRFIAAAABAAAAAQgGAAAAHxXEiQAAAA1JREFUeJxj+M/A8B8ABQAB/6Zcm10AAAAASUVORK5CYII=");
+
+TEST(Base64RoundTrip) {
+  for (std::string s : std::vector<std::string>{"", "a", "ab", "abc", "abcd", std::string("\0\xff\x10", 3)})
+    CHECK(hash::Base64Decode(hash::Base64Encode(s)) == s);
+  CHECK(hash::Base64Encode("Man") == "TWFu");
+  CHECK(!hash::Base64Decode("abc"));
+  CHECK(!hash::Base64Decode("a=bc"));
+}
+
+TEST(TexturesAreEmbeddedAndValidated) {
+  index::MapEntry map;
+  map.folderName = "f";
+  map.songName = "Tex";
+  SaberSource s;
+  s.right = Hand("assets/r.prefab");
+  s.right->materials[0].mainTextureName = "blade_albedo";
+  s.right->materials[0].mainTexturePng = kPng;
+  s.rightTrail = Trail();
+  s.rightTrail->material->mainTextureName = "trail_gradient";
+  s.rightTrail->material->mainTexturePng = kPng;  // same image: stored once
+  auto r = Convert(map, s, {});
+  CHECK(r.status == ConversionStatus::Success);
+  auto const& pkg = r.packages.at(0);
+  CHECK(pkg.textures.size() == 1);
+  CHECK(r.validations[0].textures == 1);
+  std::string err;
+  auto files = zip::ReadStored(pkg.bytes, err);
+  CHECK(files && files->count(pkg.textures[0].name) == 1);
+  auto const& mods = pkg.preset.Find("Roots")->AsArray()[0].Find("Modules")->AsArray();
+  std::string id = pkg.textures[0].name.substr(9);
+  CHECK(mods[0].Find("Config")->Find("TexturesSettings")->GetString("mainTextureId") == id);
+  CHECK(mods[1].Find("Config")->Find("MaterialSettings")->Find("generalSettings")->GetString("customTextureId") == id);
+  bool trailTex = false;
+  for (auto const& p : r.report.properties)
+    if (p.property == "trail texture") trailTex = p.status == PropertyStatus::Approximated;
+  CHECK(trailTex);
+  // Unread texture: reported, not faked.
+  SaberSource unread = s;
+  unread.rightTrail->material->mainTexturePng.clear();
+  unread.right->materials[0].mainTexturePng.clear();
+  auto u = Convert(map, unread, {});
+  CHECK(u.packages.at(0).textures.empty());
+  CHECK(u.report.Count(PropertyStatus::Unsupported) == 2);
+  // Validator: missing and non-PNG textures are rejected.
+  auto bad = reesabers::NewPackage("P", "P", "d");
+  reesabers::AddModule(bad, reesabers::CustomModelModule("m", "x.glb", "missing.png"));
+  MeshData q = Quad();
+  bad.geometry.push_back({"geometry/x.glb", glb::Write({{&q, 0, Color{}, "M"}}, "q")});
+  bad.Finish();
+  CHECK(reesabers::Validate(bad.bytes).error.find("missing") != std::string::npos);
+  bad.textures.push_back({"textures/missing.png", "not a png"});
+  bad.Finish();
+  CHECK(reesabers::Validate(bad.bytes).error.find("not a PNG") != std::string::npos);
+  // JSON round trip keeps the PNG bytes.
+  auto back = SaberSource::FromJson(s.ToJson(), err);
+  CHECK(back && back->rightTrail->material->mainTexturePng == kPng);
+}
+
+// --------------------------------------------------------------------------- unity bundles
+namespace {
+void Le32(std::string& s, uint32_t v) {
+  for (int i = 0; i < 4; i++) s.push_back(static_cast<char>((v >> (8 * i)) & 0xFF));
+}
+void Be32(std::string& s, uint32_t v) {
+  for (int i = 3; i >= 0; i--) s.push_back(static_cast<char>((v >> (8 * i)) & 0xFF));
+}
+void Be64(std::string& s, uint64_t v) {
+  for (int i = 7; i >= 0; i--) s.push_back(static_cast<char>((v >> (8 * i)) & 0xFF));
+}
+
+// A version-22 serialized file holding one Mesh object whose type tree is
+// { m_Name: string, m_Tris: vector<int>, m_IsReadable: bool (aligned), m_KeepVertices: bool }.
+// Returns the file and the offset of the m_IsReadable byte.
+std::pair<std::string, size_t> SyntheticMeshFile(uint8_t readable) {
+  std::string strings;
+  auto str = [&](char const* t) {
+    uint32_t off = static_cast<uint32_t>(strings.size());
+    strings += t;
+    strings.push_back('\0');
+    return off;
+  };
+  struct N {
+    uint8_t level, flags;
+    uint32_t name;
+    int32_t size;
+    uint32_t meta;
+  };
+  uint32_t sMesh = str("Mesh"), sName = str("m_Name"), sArray = str("Array"), sSize = str("size"), sData = str("data"),
+           sTris = str("m_Tris"), sReadable = str("m_IsReadable"), sKeep = str("m_KeepVertices");
+  std::vector<N> nodes = {{0, 0, sMesh, -1, 0},      {1, 0, sName, -1, 0x8000}, {2, 1, sArray, -1, 0x4000},
+                          {3, 0, sSize, 4, 0},        {3, 0, sData, 1, 0},       {1, 0, sTris, -1, 0},
+                          {2, 1, sArray, -1, 0},      {3, 0, sSize, 4, 0},       {3, 0, sData, 4, 0},
+                          {1, 0, sReadable, 1, 0x4000}, {1, 0, sKeep, 1, 0}};
+  std::string meta;
+  meta += "2021.3.16f1";
+  meta.push_back('\0');
+  Le32(meta, 13);   // target platform
+  meta.push_back(1);  // type tree present
+  Le32(meta, 1);    // one type
+  Le32(meta, 43);   // Mesh
+  meta.push_back(0);  // stripped
+  meta += std::string("\xff\xff", 2);  // script type index -1
+  meta += std::string(16, '\0');         // type hash
+  Le32(meta, static_cast<uint32_t>(nodes.size()));
+  Le32(meta, static_cast<uint32_t>(strings.size()));
+  for (auto const& n : nodes) {
+    meta.push_back(1);
+    meta.push_back(0);  // version u16
+    meta.push_back(static_cast<char>(n.level));
+    meta.push_back(static_cast<char>(n.flags));
+    Le32(meta, 0);
+    Le32(meta, n.name);
+    Le32(meta, static_cast<uint32_t>(n.size));
+    Le32(meta, 0);
+    Le32(meta, n.meta);
+    meta += std::string(8, '\0');
+  }
+  meta += strings;
+  Le32(meta, 0);  // dependencies
+  // Object body.
+  std::string body;
+  Le32(body, 3);
+  body += "abc";
+  body.push_back(0);  // align
+  Le32(body, 2);
+  Le32(body, 7);
+  Le32(body, 9);
+  size_t readableAt = body.size();
+  body.push_back(static_cast<char>(readable));
+  body += std::string(3, '\0');  // align
+  body.push_back(0);             // m_KeepVertices
+  // Object table (offsets patched below).
+  size_t headerSize = 48;
+  std::string objects;
+  Le32(objects, 1);
+  size_t objAt = headerSize + meta.size() + objects.size();
+  std::string pad((4 - objAt % 4) % 4, '\0');
+  objects += pad;
+  objects += std::string("\x01\0\0\0\0\0\0\0", 8);  // path id 1
+  objects += std::string(8, '\0');                         // byte start 0 (u64)
+  Le32(objects, static_cast<uint32_t>(body.size()));
+  Le32(objects, 0);  // type index
+  std::string metadata = meta + objects;
+  uint64_t dataOffset = (headerSize + metadata.size() + 15) / 16 * 16;
+  uint64_t fileSize = dataOffset + body.size();
+  std::string f;
+  Be32(f, 0);
+  Be32(f, 0);
+  Be32(f, 22);
+  Be32(f, 0);
+  f.push_back(0);  // little endian
+  f += std::string(3, '\0');
+  Be32(f, static_cast<uint32_t>(metadata.size()));
+  Be64(f, fileSize);
+  Be64(f, dataOffset);
+  Be64(f, 0);
+  f += metadata;
+  f.resize(dataOffset, '\0');
+  f += body;
+  return {f, dataOffset + readableAt};
+}
+}  // namespace
+
+TEST(MeshesMarkedReadableInBundleCopy) {
+  TempDir t;
+  auto [file, flagAt] = SyntheticMeshFile(0);
+  unity::Archive a;
+  a.formatVersion = 7;
+  a.unityVersion = "5.x.x";
+  a.unityRevision = "2021.3.16f1";
+  std::string resS(300 * 1024, 'r');  // a second, non-serialized node spanning several blocks
+  a.nodes = {{0, file.size(), 4, "CAB-test"}, {file.size(), resS.size(), 0, "CAB-test.resS"}};
+  a.data.assign(file.begin(), file.end());
+  a.data.insert(a.data.end(), resS.begin(), resS.end());
+  auto bytes = unity::WriteArchive(a);
+  WriteText(t.path / "in.vivify", std::string(bytes.begin(), bytes.end()));
+
+  auto s = unity::MakeReadableCopy(t.path / "in.vivify", t.path / "out.vivify");
+  CHECK(s.ok);
+  CHECK(s.serializedFiles == 1);
+  CHECK(s.meshes == 1 && s.meshesPatched == 1 && s.meshesWithoutTypeTree == 0);
+  unity::Archive out;
+  std::string err;
+  CHECK(unity::ReadArchive(t.path / "out.vivify", out, err));
+  CHECK(out.data.size() == a.data.size());
+  CHECK(out.data[flagAt] == 1);
+  // Exactly one byte changed; the source file is untouched.
+  size_t diffs = 0;
+  for (size_t i = 0; i < a.data.size(); i++) diffs += out.data[i] != a.data[i];
+  CHECK(diffs == 1);
+  CHECK(out.nodes.size() == 2 && out.nodes[1].path == "CAB-test.resS");
+  unity::Archive original;
+  CHECK(unity::ReadArchive(t.path / "in.vivify", original, err) && original.data[flagAt] == 0);
+  // Already readable: nothing patched.
+  auto [ready, at2] = SyntheticMeshFile(1);
+  unity::Archive b = a;
+  b.data.assign(ready.begin(), ready.end());
+  b.nodes = {{0, ready.size(), 4, "CAB-x"}};
+  auto r2 = unity::MarkMeshesReadable(b);
+  CHECK(r2.meshes == 1 && r2.meshesAlreadyReadable == 1 && r2.meshesPatched == 0);
+  // Not a bundle / truncated.
+  WriteText(t.path / "junk.vivify", "UnityFS\0garbage");
+  CHECK(!unity::MakeReadableCopy(t.path / "junk.vivify", t.path / "junk.out").ok);
+  CHECK(!fs::exists(t.path / "junk.out"));
+  WriteText(t.path / "short.vivify", std::string(bytes.begin(), bytes.begin() + bytes.size() / 2));
+  CHECK(!unity::MakeReadableCopy(t.path / "short.vivify", t.path / "short.out").ok);
 }
 
 int main() {
