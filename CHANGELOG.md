@@ -8,8 +8,6 @@
 
 * Added custom trail functionality
 
----
-
 ## v0.0.1
 
 * Made the mod exist
