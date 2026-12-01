@@ -1,0 +1,23 @@
+{
+ "format": "vtr-saber-source/1",
+ "mapFolderName": "04-missing-prefab",
+ "songName": "Missing Prefab",
+ "bundleFile": "bundleAndroid2021.vivify",
+ "bundleSha256": "0000000000000000000000000000000000000000000000000000000000000000",
+ "bundleOrigin": "android",
+ "left": null,
+ "right": {
+  "assetPath": "assets/gone.prefab",
+  "prefabFound": false,
+  "rendererCount": 0,
+  "materials": [],
+  "parts": [],
+  "skippedRenderers": []
+ },
+ "leftTrail": null,
+ "rightTrail": null,
+ "extraction": {
+  "diagnostics": [],
+  "properties": []
+ }
+}

@@ -1,0 +1,20 @@
+# qpm-restored dependencies (CI runs `qpm restore`)
+extern/
+extern.cmake
+qpm.shared.json
+.qpm/
+ndkpath.txt
+qpm.private.json
+
+# Build outputs
+build/
+build-host/
+build-*/
+*.qmod
+*.so
+dist/
+
+# Editors
+.vscode/
+.idea/
+CMakeUserPresets.json

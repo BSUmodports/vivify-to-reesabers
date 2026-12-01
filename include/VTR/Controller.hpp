@@ -1,0 +1,79 @@
+#pragma once
+// Owns VTR's menu state and runs indexing, conversion and installation off the
+// UI thread. Lives for the whole game session, so closing and reopening the
+// menu keeps completed work.
+
+#include <atomic>
+#include <functional>
+#include <map>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "VTR/Environment.hpp"
+#include "VTR/UpdateCheck.hpp"
+#include "vtr/Converter.hpp"
+#include "vtr/MapIndex.hpp"
+#include "vtr/OutputStore.hpp"
+
+namespace VTR {
+
+enum class Phase { Idle, Indexing, Hashing, Extracting, Converting, Installing };
+
+struct Progress {
+  Phase phase = Phase::Idle;
+  float fraction = 0.0f;  // of the current phase's real work
+  std::string label = "Idle";
+};
+
+struct InstallState {
+  bool attempted = false;
+  bool ok = false;
+  std::vector<std::string> installedFiles;
+  std::string message;
+};
+
+class Controller {
+ public:
+  static Controller& Get();
+
+  // Main thread only.
+  void RefreshEnvironment();
+  void StartIndex();
+  void Select(int index);
+  void StartConvert();
+  void StartTryOn();
+  void CheckUpdates();
+
+  bool Busy() const { return progress.phase != Phase::Idle; }
+  bool CanIndex() const;
+  bool CanConvert() const;
+  bool CanTryOn() const;
+  std::string ConvertBlocker() const;  // "" when Convert is allowed
+  std::string TryOnBlocker() const;
+
+  // Errors/warnings for the left panel: environment, index and conversion.
+  std::vector<vtr::Diagnostic> Problems() const;
+
+  void Subscribe(void* key, std::function<void()> onChange);
+  void Unsubscribe(void* key);
+
+  // State (read on the main thread).
+  std::optional<Environment> env;
+  std::optional<vtr::index::IndexResult> index;
+  int selected = -1;
+  std::optional<vtr::ConversionResult> result;
+  std::string resultMap;  // folderName the result belongs to
+  InstallState install;
+  Progress progress;
+  UpdateInfo update;
+  std::string status = "Press Index to find Vivify maps with custom sabers.";
+
+ private:
+  void Notify();
+  void SetProgress(Phase phase, float fraction, std::string label);
+  std::map<void*, std::function<void()>> listeners_;
+  std::atomic<bool> cancel_{false};
+};
+
+}  // namespace VTR

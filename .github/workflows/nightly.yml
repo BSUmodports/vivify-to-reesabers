@@ -1,0 +1,126 @@
+# Automatic nightly build of the VTR Quest C++ mod.
+#
+# Runs every night at 03:23 UTC (and on demand from the Actions tab). Builds
+# the Quest mod with qpm + the Android NDK, runs the host unit tests and the
+# vtr-parity fixtures, and uploads the QMOD, unstripped symbols, the build log
+# and a metadata file as workflow artifacts. It never creates tags or releases:
+# stable releases come only from release.yml.
+name: Nightly build
+
+on:
+  schedule:
+    - cron: '23 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly
+  cancel-in-progress: true
+
+env:
+  RETENTION_DAYS: 14
+
+jobs:
+  host-tests:
+    name: Core unit tests + parity fixtures (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Install Ninja
+        run: sudo apt-get update -q && sudo apt-get install -y -q ninja-build
+      - name: Configure, build and test
+        run: |
+          set -o pipefail
+          cmake -S host -B build-host -G Ninja 2>&1 | tee host-tests.log
+          cmake --build build-host 2>&1 | tee -a host-tests.log
+          ctest --test-dir build-host --output-on-failure 2>&1 | tee -a host-tests.log
+      - name: Upload test log
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: vtr-nightly-host-tests-log
+          path: host-tests.log
+          retention-days: ${{ env.RETENTION_DAYS }}
+
+  quest-build:
+    name: Quest mod (Beat Saber 1.40.8)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Check version consistency
+        run: python3 scripts/version.py check
+
+      # Installs qpm, resolves the NDK pinned in qpm.json and restores
+      # dependencies from qpackages.com into extern/.
+      - name: qpm restore
+        uses: Fernthedev/qpm-action@476c7ba32d6a817b215151ba61cba3fd0e697359 # v1
+        with:
+          workflow_token: ${{ secrets.GITHUB_TOKEN }}
+          restore: true
+          resolve_ndk: true
+          cache: true
+
+      - name: Install Ninja
+        run: sudo apt-get update -q && sudo apt-get install -y -q ninja-build
+
+      - name: Build
+        run: |
+          set -o pipefail
+          BUILD_TYPE=RelWithDebInfo qpm s build 2>&1 | tee build.log
+
+      - name: Package nightly QMOD
+        id: pkg
+        run: |
+          set -euo pipefail
+          version="$(python3 scripts/version.py get)"
+          stamp="$(date -u +%Y%m%d)"
+          short="$(git rev-parse --short HEAD)"
+          name="VTR-v${version}-nightly.${stamp}.${short}"
+          mkdir -p out
+          bash scripts/package-qmod.sh "out/${name}.qmod"
+          cp build/libvtr.so "out/${name}-libvtr.unstripped.so"
+          ndk="$(cat ndkpath.txt 2>/dev/null || echo unknown)"
+          python3 - "$name" "$version" "$ndk" > "out/${name}-build-metadata.json" <<'PY'
+          import json, os, subprocess, sys, datetime
+          name, version, ndk = sys.argv[1:4]
+          deps = {}
+          if os.path.exists("qpm.shared.json"):
+              shared = json.load(open("qpm.shared.json"))
+              for d in shared.get("restoredDependencies", []):
+                  deps[d["dependency"]["id"]] = d["version"]
+          print(json.dumps({
+              "artifact": name,
+              "kind": "nightly (pre-release, untested)",
+              "vtrVersion": version,
+              "commit": os.environ["GITHUB_SHA"],
+              "branch": os.environ.get("GITHUB_REF_NAME", ""),
+              "builtAtUtc": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
+              "gameTarget": "Beat Saber 1.40.8_7379",
+              "ndk": ndk,
+              "compiler": subprocess.run(["bash", "-c", f"'{ndk}/toolchains/llvm/prebuilt/linux-x86_64/bin/clang' --version | head -1"], capture_output=True, text=True).stdout.strip(),
+              "dependencies": deps,
+              "result": "success",
+          }, indent=2))
+          PY
+          echo "name=${name}" >> "$GITHUB_OUTPUT"
+          ls -l out
+
+      - name: Upload nightly artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ${{ steps.pkg.outputs.name }}
+          path: out/
+          if-no-files-found: error
+          retention-days: ${{ env.RETENTION_DAYS }}
+
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: vtr-nightly-build-log-${{ github.run_id }}
+          path: build.log
+          if-no-files-found: warn
+          retention-days: ${{ env.RETENTION_DAYS }}

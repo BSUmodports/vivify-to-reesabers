@@ -1,0 +1,161 @@
+# Manually triggered release build of the VTR Quest C++ mod.
+#
+# Start it from Actions > Release > Run workflow (workflow_dispatch). There is
+# no extra enable switch, variable, secret or approval gate: any user allowed
+# to run workflows can start it. It:
+#   1. reads the version from qpm.json (the authoritative source), checks that
+#      mod.json and qpm_defines.cmake agree, and fails if tag v<version> exists;
+#   2. runs the host unit tests and parity fixtures (read-only);
+#   3. builds and packages the Quest mod (read-only);
+#   4. only then creates tag v<version> on the exact commit that was built and
+#      a GitHub Release with the QMOD attached, and verifies both.
+# Tags and releases are never moved, overwritten or force-pushed. To release
+# again, bump the version in qpm.json, mod.json and qpm_defines.cmake.
+# The Unix vtr-parity harness is a test tool and is never a release asset.
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      notes:
+        description: 'Extra release notes (optional, appended to the generated notes)'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+# One release at a time, never cancelled midway.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: Read and check version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      sha: ${{ steps.v.outputs.sha }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.sha }}
+      - id: v
+        run: |
+          set -euo pipefail
+          python3 scripts/version.py check
+          version="$(python3 scripts/version.py get)"
+          if git ls-remote --exit-code --tags origin "refs/tags/v${version}" >/dev/null; then
+            echo "::error::Tag v${version} already exists. Bump the version in qpm.json, mod.json and qpm_defines.cmake to release again."
+            exit 1
+          fi
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          echo "sha=${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
+          echo "Releasing VTR v${version} from ${GITHUB_SHA}" >> "$GITHUB_STEP_SUMMARY"
+
+  test:
+    name: Core unit tests + parity fixtures
+    needs: prepare
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+      - run: sudo apt-get update -q && sudo apt-get install -y -q ninja-build
+      - run: |
+          cmake -S host -B build-host -G Ninja
+          cmake --build build-host
+          ctest --test-dir build-host --output-on-failure
+
+  build:
+    name: Build Quest mod (Beat Saber 1.40.8)
+    needs: [prepare, test]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+      - uses: Fernthedev/qpm-action@476c7ba32d6a817b215151ba61cba3fd0e697359 # v1
+        with:
+          workflow_token: ${{ secrets.GITHUB_TOKEN }}
+          restore: true
+          resolve_ndk: true
+          cache: false
+      - run: sudo apt-get update -q && sudo apt-get install -y -q ninja-build
+      - name: Build (Release)
+        run: |
+          set -o pipefail
+          BUILD_TYPE=RelWithDebInfo qpm s build 2>&1 | tee build.log
+      - name: Package
+        run: |
+          set -euo pipefail
+          v="${{ needs.prepare.outputs.version }}"
+          mkdir -p out
+          bash scripts/package-qmod.sh "out/VTR-v${v}.qmod"
+          cp build/libvtr.so "out/VTR-v${v}-libvtr.debug.so"
+          (cd out && sha256sum * > SHA256SUMS.txt)
+          ls -l out
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-files
+          path: out/
+          if-no-files-found: error
+          retention-days: 30
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-build-log
+          path: build.log
+          retention-days: 30
+
+  publish:
+    name: Tag and publish
+    needs: [prepare, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      VERSION: ${{ needs.prepare.outputs.version }}
+      SHA: ${{ needs.prepare.outputs.sha }}
+      EXTRA_NOTES: ${{ inputs.notes }}
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: release-files
+          path: out
+      - name: Create tag on the built commit (never moves an existing tag)
+        run: |
+          set -euo pipefail
+          if gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/v${VERSION}" >/dev/null 2>&1; then
+            echo "::error::Tag v${VERSION} appeared while building; refusing to overwrite it."
+            exit 1
+          fi
+          gh api -X POST "repos/${GITHUB_REPOSITORY}/git/refs" -f ref="refs/tags/v${VERSION}" -f sha="${SHA}"
+      - name: Create GitHub Release
+        run: |
+          set -euo pipefail
+          {
+            echo "VTR (Vivify to ReeSabers) v${VERSION} for **Beat Saber 1.40.8** only."
+            echo
+            echo "Install \`VTR-v${VERSION}.qmod\` with your mod manager. Requires Vivify-Quest and ReeSabers 0.4.0 or newer."
+            echo "Built from ${SHA}. \`VTR-v${VERSION}-libvtr.debug.so\` holds debug symbols for crash reports."
+            echo
+            echo "Known limits are listed in docs/VERIFICATION.md; in-game verification status is tracked there."
+            if [ -n "${EXTRA_NOTES}" ]; then echo; printf '%s\n' "${EXTRA_NOTES}"; fi
+          } > notes.md
+          gh release create "v${VERSION}" out/* --repo "${GITHUB_REPOSITORY}" --verify-tag \
+            --title "VTR v${VERSION}" --notes-file notes.md --generate-notes
+      - name: Verify tag target and release assets
+        run: |
+          set -euo pipefail
+          target="$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/v${VERSION}" --jq .object.sha)"
+          if [ "$target" != "$SHA" ]; then
+            echo "::error::Tag v${VERSION} points at ${target}, expected ${SHA}"
+            exit 1
+          fi
+          mkdir verify && cd verify
+          gh release download "v${VERSION}" --repo "${GITHUB_REPOSITORY}"
+          sha256sum -c SHA256SUMS.txt
+          echo "Tag v${VERSION} -> ${SHA}; assets downloaded and verified." >> "$GITHUB_STEP_SUMMARY"

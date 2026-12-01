@@ -1,0 +1,28 @@
+{
+ "_version": "2.6.0",
+ "_notes": [],
+ "_customData": {
+  "_customEvents": [
+   {
+    "_time": 0,
+    "_type": "AssignObjectPrefab",
+    "_data": {
+     "_saber": {
+      "_type": "Left",
+      "_asset": "assets/l.prefab"
+     }
+    }
+   },
+   {
+    "_time": 0,
+    "_type": "AssignObjectPrefab",
+    "_data": {
+     "_saber": {
+      "_type": "Right",
+      "_asset": "assets/r.prefab"
+     }
+    }
+   }
+  ]
+ }
+}

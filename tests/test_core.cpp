@@ -1,0 +1,557 @@
+// Unit tests for the platform-independent VTR core. Run on Linux/macOS hosts
+// (CI and the vtr-parity harness); the same code is compiled into the Quest mod.
+
+#include <cmath>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <functional>
+#include <string>
+#include <vector>
+
+#include "vtr/Converter.hpp"
+#include "vtr/Glb.hpp"
+#include "vtr/Hash.hpp"
+#include "vtr/Json.hpp"
+#include "vtr/MapIndex.hpp"
+#include "vtr/Metrics.hpp"
+#include "vtr/OutputStore.hpp"
+#include "vtr/Paths.hpp"
+#include "vtr/ReeSabers.hpp"
+#include "vtr/Version.hpp"
+#include "vtr/Zip.hpp"
+
+namespace fs = std::filesystem;
+using namespace vtr;
+
+namespace {
+int gFailures = 0, gChecks = 0;
+std::vector<std::pair<char const*, std::function<void()>>>& Registry() {
+  static std::vector<std::pair<char const*, std::function<void()>>> r;
+  return r;
+}
+struct Reg {
+  Reg(char const* n, std::function<void()> f) { Registry().emplace_back(n, std::move(f)); }
+};
+#define TEST(name)                     \
+  static void name();                  \
+  static Reg reg_##name(#name, name);  \
+  static void name()
+#define CHECK(cond)                                                              \
+  do {                                                                           \
+    gChecks++;                                                                   \
+    if (!(cond)) {                                                               \
+      gFailures++;                                                               \
+      std::printf("  FAILED %s:%d: %s\n", __FILE__, __LINE__, #cond);            \
+    }                                                                            \
+  } while (0)
+
+struct TempDir {
+  fs::path path;
+  TempDir() {
+    path = fs::temp_directory_path() / ("vtr-test-" + std::to_string(std::rand()) + std::to_string(std::rand()));
+    fs::create_directories(path);
+  }
+  ~TempDir() {
+    std::error_code ec;
+    fs::remove_all(path, ec);
+  }
+};
+
+void WriteText(fs::path const& p, std::string const& s) {
+  fs::create_directories(p.parent_path());
+  std::ofstream(p, std::ios::binary) << s;
+}
+
+MeshData Quad() {
+  MeshData m;
+  m.name = "quad";
+  m.positions = {0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0};
+  m.normals = {0, 0, -1, 0, 0, -1, 0, 0, -1, 0, 0, -1};
+  m.uv0 = {0, 0, 1, 0, 1, 1, 0, 1};
+  m.submeshes = {{0, 1, 2, 0, 2, 3}};
+  return m;
+}
+
+MeshData Cube() {
+  MeshData m;
+  m.name = "cube";
+  m.positions = {0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0, 0, 0, 1, 1, 0, 1, 1, 1, 1, 0, 1, 1};
+  m.submeshes = {{0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 2, 3, 7, 2, 7, 6, 1, 2, 6, 1, 6, 5, 0, 4, 7, 0, 7, 3}};
+  return m;
+}
+
+HandSource Hand(std::string const& asset) {
+  HandSource h;
+  h.assetPath = asset;
+  h.prefabFound = true;
+  h.rendererCount = 1;
+  h.materials.push_back({"Blade", "Custom/Glow", Color{1, 0, 0, 1}, "", false});
+  MeshPart p;
+  p.name = "Blade";
+  p.mesh = Cube();
+  p.materialIndices = {0};
+  h.parts.push_back(p);
+  return h;
+}
+
+TrailSource Trail() {
+  TrailSource t;
+  t.assignment.asset = "assets/trail.mat";
+  t.assignment.topPos = index::Vec3{0, 0, 1};
+  t.assignment.bottomPos = index::Vec3{0, 0, 0.2f};
+  t.assignment.duration = 0.3f;
+  t.assignment.samplingFrequency = 50;
+  t.assignment.granularity = 70;
+  t.materialFound = true;
+  t.material = MaterialInfo{"Trail", "Custom/TrailAdditive", std::nullopt, "", false};
+  return t;
+}
+
+std::string const kInfoV2 = R"({
+  "_songName": "Test Song", "_songAuthorName": "Artist", "_levelAuthorName": "Mapper",
+  "_customData": {"_assetBundle": {"_android2021": 1234, "_windows2021": 99}},
+  "_difficultyBeatmapSets": [{"_beatmapCharacteristicName": "Standard", "_difficultyBeatmaps": [
+    {"_difficulty": "ExpertPlus", "_beatmapFilename": "ExpertPlus.dat", "_customData": {"_requirements": ["Vivify"]}}
+  ]}]
+})";
+
+std::string const kDiffV3 = R"({
+  "version": "3.3.0",
+  "customData": {"customEvents": [
+    {"b": 4, "t": "AssignObjectPrefab", "d": {"saber": {"type": "Both", "asset": "assets/saber.prefab",
+      "trailAsset": "assets/trail.mat", "trailTopPos": [0,0,1], "trailBottomPos": [0,0,0.2],
+      "trailDuration": 0.3, "trailSamplingFrequency": 50, "trailGranularity": 70}}},
+    {"b": 2, "t": "AssignObjectPrefab", "d": {"loadMode": "Additive", "saber": {"type": "Left", "asset": "assets/left.prefab"}}},
+    {"b": 8, "t": "AssignObjectPrefab", "d": {"saber": {"type": "Right", "asset": null}}},
+    {"b": 9, "t": "SetMaterialProperty", "d": {}}
+  ]}
+})";
+
+}  // namespace
+
+// --------------------------------------------------------------------------- json
+TEST(JsonRoundTrip) {
+  auto r = json::Parse("\xEF\xBB\xBF{\"a\":[1,2.5,true,null,\"x\\u00e9\\n\"],\"b\":{}}");
+  CHECK(r.value.has_value());
+  CHECK(r.value->Find("a")->AsArray().size() == 5);
+  CHECK(r.value->Find("a")->AsArray()[4].AsString() == "x\xC3\xA9\n");
+  auto again = json::Parse(json::Write(*r.value));
+  CHECK(again.value && *again.value == *r.value);
+  CHECK(!json::Parse("{\"a\":1,}").value);
+  CHECK(!json::Parse("[1] x").value);
+  json::ParseLimits deep;
+  deep.maxDepth = 4;
+  CHECK(!json::Parse("[[[[[[1]]]]]]", deep).value);
+  CHECK(json::Write(json::Value(-0.0), false) == "0");
+}
+
+TEST(JsonCopyOnWrite) {
+  json::Value a = json::Value::MakeObject();
+  a.Set("k", 1);
+  json::Value b = a;
+  b.Set("k", 2);
+  CHECK(a.GetNumber("k") == 1.0);
+  CHECK(b.GetNumber("k") == 2.0);
+}
+
+// --------------------------------------------------------------------------- paths
+TEST(PathNormalisation) {
+  CHECK(paths::NormalizeRelative("a/b.glb") == std::string("a/b.glb"));
+  CHECK(paths::NormalizeRelative("a\\b") == std::string("a/b"));
+  CHECK(!paths::NormalizeRelative("../x"));
+  CHECK(!paths::NormalizeRelative("a/../../x"));
+  CHECK(!paths::NormalizeRelative("/etc/passwd"));
+  CHECK(!paths::NormalizeRelative("C:/x"));
+  CHECK(!paths::NormalizeRelative("a//b"));
+  CHECK(!paths::NormalizeRelative("a/./b"));
+  CHECK(!paths::NormalizeRelative(std::string("a\0b", 3)));
+  CHECK(paths::Slug("Hello, World! (Remix)") == "Hello_World_Remix");
+  CHECK(paths::Slug("***") == "saber");
+  TempDir t;
+  CHECK(paths::SafeJoin(t.path, "x/y").has_value());
+  CHECK(!paths::SafeJoin(t.path, "../y").has_value());
+}
+
+TEST(PathSymlinkEscape) {
+  TempDir t;
+  fs::create_directories(t.path / "root");
+  fs::create_directories(t.path / "outside");
+  std::error_code ec;
+  fs::create_directory_symlink(t.path / "outside", t.path / "root" / "link", ec);
+  if (!ec) CHECK(!paths::SafeJoin(t.path / "root", "link/file").has_value());
+  WriteText(t.path / "outside" / "f.txt", "x");
+  fs::create_symlink(t.path / "outside" / "f.txt", t.path / "root" / "f.txt", ec);
+  std::string err;
+  if (!ec) CHECK(!paths::ReadFileBounded(t.path / "root" / "f.txt", 100, err));
+  WriteText(t.path / "big.txt", std::string(200, 'x'));
+  CHECK(!paths::ReadFileBounded(t.path / "big.txt", 100, err));
+}
+
+// --------------------------------------------------------------------------- versions
+TEST(Versions) {
+  CHECK(version::Parse("v1.2.3")->ToString() == "1.2.3");
+  CHECK(version::Compare(*version::Parse("0.4.0"), *version::Parse("0.3.18")) == 1);
+  CHECK(version::Compare(*version::Parse("1.0.0-rc.1"), *version::Parse("1.0.0")) == -1);
+  CHECK(!version::Parse("1"));
+  CHECK(!version::Parse("1.x.3"));
+  CHECK(version::CheckGameVersion("1.40.8_7379") == version::GateResult::Supported);
+  CHECK(version::CheckGameVersion("1.45.3_30054") == version::GateResult::UnsupportedGame);
+  CHECK(version::CheckGameVersion("1.37.1") == version::GateResult::UnsupportedGame);
+  CHECK(version::CheckGameVersion("garbage") == version::GateResult::UnknownGame);
+  CHECK(version::CheckReeSabers(std::nullopt) == version::DependencyState::Missing);
+  CHECK(version::CheckReeSabers(std::string("0.3.18")) == version::DependencyState::TooOld);
+  CHECK(version::CheckReeSabers(std::string("0.4.0")) == version::DependencyState::Ok);
+  CHECK(version::CheckReeSabers(std::string("0.4.2")) == version::DependencyState::Ok);
+}
+
+TEST(Hashes) {
+  CHECK(hash::Sha256Hex("abc") == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+  CHECK(hash::Sha256Hex("") == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+  CHECK(hash::Sha256Hex(std::string(64, 'a')) == "ffe054fe7ae0cb6dc65c3af9b61d5209f439851db43d0ba5997337df154668eb");
+  CHECK(hash::Crc32("123456789") == 0xCBF43926u);
+  // Streaming in odd chunk sizes matches one-shot hashing.
+  std::string data(1000, 'x');
+  for (size_t i = 0; i < data.size(); i++) data[i] = static_cast<char>(i * 31);
+  hash::Sha256 s;
+  for (size_t at = 0; at < data.size(); at += 37) s.Update(std::string_view(data).substr(at, 37));
+  CHECK(s.FinalHex() == hash::Sha256Hex(data));
+  TempDir t;
+  WriteText(t.path / "f.bin", data);
+  std::string err;
+  CHECK(hash::Sha256File(t.path / "f.bin", 1 << 20, err) == hash::Sha256Hex(data));
+  CHECK(!hash::Sha256File(t.path / "f.bin", 10, err));
+}
+
+// --------------------------------------------------------------------------- index
+TEST(IndexV2InfoV3Difficulty) {
+  TempDir t;
+  fs::path map = t.path / "1a2b (Test Song - Mapper)";
+  WriteText(map / "Info.dat", kInfoV2);
+  WriteText(map / "ExpertPlus.dat", kDiffV3);
+  WriteText(map / "bundleAndroid2021.vivify", "UnityFS");
+  index::Options o;
+  auto e = index::IndexMapFolder(map, o);
+  CHECK(e.isVivifyMap);
+  CHECK(e.eligible);
+  CHECK(e.songName == "Test Song");
+  CHECK(e.mapper == "Mapper");
+  CHECK(e.bundles.androidCrc == 1234);
+  CHECK(e.bundles.android.has_value());
+  // Both (x2) + Left additive; the null clear and unrelated events are ignored.
+  CHECK(e.sabers.size() == 3);
+  CHECK(e.sabers[0].beat == 2 && e.sabers[0].additive && e.sabers[0].hand == index::Hand::Left);
+  auto right = e.PrimaryFor(index::Hand::Right);
+  CHECK(right && right->asset == "assets/saber.prefab" && right->trail.has_value());
+  CHECK(right->trail->granularity == 70);
+  CHECK(right->trail->topPos && right->trail->topPos->z == 1.0f);
+}
+
+TEST(IndexV2CustomEventsAndV4Info) {
+  TempDir t;
+  fs::path map = t.path / "m";
+  WriteText(map / "Info.dat", R"({"version":"4.0.0","song":{"title":"V4 Song","author":"A"},
+    "customData":{"assetBundle":{"android2021":7}},
+    "difficultyBeatmaps":[{"beatmapDataFilename":"Hard.dat","beatmapAuthors":{"mappers":["M4"]}}]})");
+  WriteText(map / "Hard.dat", R"({"_customData":{"_customEvents":[
+    {"_time":1,"_type":"AssignObjectPrefab","_data":{"_saber":{"_type":"SaberB","_asset":"assets/b.prefab"}}}]}})");
+  index::Options o;
+  auto e = index::IndexMapFolder(map, o);
+  CHECK(e.songName == "V4 Song" && e.mapper == "M4");
+  CHECK(e.sabers.size() == 1 && e.sabers[0].hand == index::Hand::Right && e.sabers[0].asset == "assets/b.prefab");
+  CHECK(!e.eligible);  // no bundle on disk
+  CHECK(e.ineligibleReason == "No Quest bundle found");
+  WriteText(map / "bundleWindows2021.vivify", "UnityFS");
+  e = index::IndexMapFolder(map, o);
+  CHECK(e.ineligibleReason.find("PC bundle") != std::string::npos);
+}
+
+TEST(IndexConvertedBundleAndFiltering) {
+  TempDir t;
+  fs::path root = t.path / "CustomLevels";
+  fs::path conv = t.path / "ConvertedBundles";
+  fs::path map = root / "abc (Song - X)";
+  WriteText(map / "Info.dat", kInfoV2);
+  WriteText(map / "ExpertPlus.dat", kDiffV3);
+  std::string prefix = index::ConvertedPrefix("abc (Song - X)");
+  CHECK(prefix == "abc__Song_-_X_");
+  WriteText(conv / prefix / (prefix + "_0123456789abcdef.vivify"), "UnityFS");
+  WriteText(conv / prefix / (prefix + "_0123456789abcdef.vivify.eye-left.vivify"), "UnityFS");
+  // A plain non-Vivify map and an unsafe difficulty path.
+  WriteText(root / "plain" / "Info.dat", R"({"_songName":"Plain","_difficultyBeatmapSets":[]})");
+  fs::path bad = root / "bad";
+  WriteText(bad / "Info.dat", R"({"_customData":{"_assetBundle":{"_android2021":1}},"_difficultyBeatmapSets":[
+    {"_difficultyBeatmaps":[{"_beatmapFilename":"../../escape.dat"}]}]})");
+  index::Options o;
+  o.roots = {root};
+  o.convertedRoot = conv;
+  size_t progressCalls = 0;
+  o.progress = [&](size_t, size_t) { progressCalls++; };
+  auto r = index::IndexAll(o);
+  CHECK(r.scannedFolders == 3);
+  CHECK(progressCalls == 3);
+  CHECK(r.maps.size() == 2);  // "plain" is not a Vivify map
+  CHECK(r.EligibleCount() == 1);
+  CHECK(r.maps[0].eligible && r.maps[0].bundles.converted.has_value());
+  CHECK(r.maps[0].bundles.converted->filename().string() == prefix + "_0123456789abcdef.vivify");
+  bool sawPathWarning = false;
+  for (auto const& d : r.maps[1].report.diagnostics) sawPathWarning |= d.code == "index.path";
+  CHECK(sawPathWarning);
+}
+
+TEST(IndexMalformedJson) {
+  TempDir t;
+  WriteText(t.path / "m" / "Info.dat", "{not json");
+  index::Options o;
+  auto e = index::IndexMapFolder(t.path / "m", o);
+  CHECK(!e.eligible);
+  CHECK(e.report.Count(Severity::Warning) == 1);
+}
+
+// --------------------------------------------------------------------------- geometry
+TEST(GlbWriteInspect) {
+  MeshData q = Quad();
+  std::string bytes = glb::Write({{&q, 0, Color{}, "M"}}, "quad");
+  std::string err;
+  auto s = glb::Inspect(bytes, err);
+  CHECK(s.has_value());
+  CHECK(s && s->triangles == 2 && s->vertices == 4 && s->primitives == 1);
+  CHECK(bytes.size() % 4 == 0);
+  std::string truncated = bytes.substr(0, bytes.size() - 8);
+  CHECK(!glb::Inspect(truncated, err));
+  CHECK(glb::Write({{&q, 0, Color{}, "M"}}, "quad") == bytes);  // deterministic
+}
+
+TEST(MeshValidation) {
+  MeshData q = Quad();
+  CHECK(q.Validate().empty());
+  q.submeshes[0].push_back(9);
+  CHECK(!q.Validate().empty());
+  MeshData nan = Quad();
+  nan.positions[0] = NAN;
+  CHECK(!nan.Validate().empty());
+  MeshData empty;
+  CHECK(!empty.Validate().empty());
+}
+
+TEST(PolygonCounts) {
+  CHECK(metrics::PolygonCount(Quad()) == 1);
+  CHECK(metrics::PolygonCount(Cube()) == 6);
+  MeshData tri;
+  tri.positions = {0, 0, 0, 1, 0, 0, 0, 1, 0};
+  tri.submeshes = {{0, 1, 2}};
+  CHECK(metrics::PolygonCount(tri) == 1);
+}
+
+TEST(FpsEstimateIsLabelled) {
+  CHECK(!metrics::EstimateFps({0, 0, 0}));
+  auto e = metrics::EstimateFps({20000, 4, 2});
+  CHECK(e && e->costMs > 0 && e->estimatedFps <= 90.0);
+  CHECK(e->basis.find("Estimate") == 0);
+  auto heavy = metrics::EstimateFps({2'000'000, 50, 2});
+  CHECK(heavy && heavy->estimatedFps < 90.0);
+}
+
+// --------------------------------------------------------------------------- zip
+TEST(ZipRoundTripAndRejects) {
+  std::string z = zip::WriteStored({{"preset.json", "{}"}, {"geometry/a.glb", "abc"}});
+  std::string err;
+  auto files = zip::ReadStored(z, err);
+  CHECK(files && files->size() == 2 && files->at("geometry/a.glb") == "abc");
+  std::string evil = zip::WriteStored({{"../evil", "x"}});
+  CHECK(!zip::ReadStored(evil, err));
+  CHECK(err.find("unsafe") != std::string::npos);
+  std::string corrupt = z;
+  corrupt[corrupt.find("abc")] = 'X';
+  CHECK(!zip::ReadStored(corrupt, err));
+  CHECK(!zip::ReadStored("PK", err));
+}
+
+// --------------------------------------------------------------------------- trails (0.0.2)
+TEST(TrailConversionReportsEveryProperty) {
+  Report r;
+  auto t = reesabers::ConvertTrail(Trail(), r, "trail");
+  auto const* cfg = t.module.Find("Config");
+  CHECK(t.module.GetString("ModuleId") == std::string("reezonate.simple-trail"));
+  CHECK(std::fabs(cfg->Find("MeshSettings")->GetNumber("TrailLength").value() - 0.3) < 1e-6);
+  CHECK(cfg->Find("MeshSettings")->GetNumber("VerticalResolution") == 70.0);
+  auto const* mat = cfg->Find("MaterialSettings");
+  CHECK(std::fabs(mat->GetNumber("offset").value() - 1.0) < 1e-6);
+  CHECK(std::fabs(mat->GetNumber("width").value() - 0.8) < 1e-6);
+  CHECK(mat->Find("generalSettings")->GetNumber("blendingMode") == 0.0);
+  bool sampling = false;
+  for (auto const& p : r.properties)
+    if (p.property == "trailSamplingFrequency") sampling = p.status == PropertyStatus::Skipped;
+  CHECK(sampling);
+  CHECK(r.Count(PropertyStatus::Approximated) >= 3);
+
+  TrailSource missing = Trail();
+  missing.materialFound = false;
+  missing.assignment.topPos.reset();
+  Report r2;
+  reesabers::ConvertTrail(missing, r2, "trail");
+  CHECK(r2.Count(Severity::Warning) == 1);
+}
+
+// --------------------------------------------------------------------------- converter
+TEST(ConvertSharedSaberOnePackage) {
+  index::MapEntry map;
+  map.folderName = "f";
+  map.songName = "Song";
+  SaberSource s;
+  s.left = Hand("assets/saber.prefab");
+  s.right = Hand("assets/saber.prefab");
+  s.leftTrail = Trail();
+  s.rightTrail = Trail();
+  ConvertOptions o;
+  o.vtrVersion = "0.0.2";
+  auto r = Convert(map, s, o);
+  CHECK(r.status == ConversionStatus::Success);
+  CHECK(r.packages.size() == 1);
+  CHECK(r.packages[0].fileName == "VTR_Song.reesaber");
+  CHECK(r.validations[0].models == 1 && r.validations[0].trails == 1);
+  CHECK(r.metrics.triangles == 12u && r.metrics.polygons == 6u);
+  CHECK(r.metrics.convertedShaderCount == 2u);
+  CHECK(r.metrics.sourceShaderCount == 2u);
+  CHECK(r.metrics.fps.has_value());
+  CHECK(r.preview.size() == 1 && r.preview[0].mesh.TriangleCount() == 12);
+  CHECK(reesabers::Validate(r.packages[0].bytes).ok);
+  // Determinism: same input -> same bytes.
+  auto r2 = Convert(map, s, o);
+  CHECK(r2.packages[0].bytes == r.packages[0].bytes);
+  CHECK(r.provenance.Find("outputs")->AsArray().size() == 1);
+}
+
+TEST(ConvertDifferentHandsAndModelOnly) {
+  index::MapEntry map;
+  map.folderName = "f";
+  SaberSource s;
+  s.left = Hand("assets/l.prefab");
+  s.right = Hand("assets/r.prefab");
+  ConvertOptions o;
+  o.convertTrails = false;
+  auto r = Convert(map, s, o);
+  CHECK(r.packages.size() == 2);
+  CHECK(r.report.Count(Severity::Warning) == 1);
+  CHECK(r.validations[0].trails == 0);
+}
+
+TEST(ConvertPartialAndFailed) {
+  index::MapEntry map;
+  map.folderName = "f";
+  SaberSource s;
+  s.right = Hand("assets/r.prefab");
+  s.right->skippedRenderers.push_back("Particles: ParticleSystemRenderer is not supported");
+  s.rightTrail = Trail();
+  auto r = Convert(map, s, {});
+  CHECK(r.status == ConversionStatus::PartialSuccess);
+  CHECK(r.packages.size() == 1);
+
+  SaberSource missing;
+  missing.right = HandSource{};
+  missing.right->assetPath = "assets/missing.prefab";
+  auto f = Convert(map, missing, {});
+  CHECK(f.status == ConversionStatus::Failed);
+  CHECK(f.packages.empty());
+  CHECK(f.report.HasErrors());
+
+  SaberSource bad;
+  bad.right = Hand("assets/r.prefab");
+  bad.right->parts[0].mesh.submeshes[0][0] = 999;
+  auto b = Convert(map, bad, {});
+  CHECK(b.status == ConversionStatus::Failed);
+
+  auto none = Convert(map, SaberSource{}, {});
+  CHECK(none.status == ConversionStatus::Failed);
+}
+
+TEST(SaberSourceJsonRoundTrip) {
+  SaberSource s;
+  s.mapFolderName = "f";
+  s.bundleFile = "bundleAndroid2021.vivify";
+  s.right = Hand("assets/r.prefab");
+  s.rightTrail = Trail();
+  std::string err;
+  auto back = SaberSource::FromJson(s.ToJson(), err);
+  CHECK(back.has_value());
+  CHECK(back->right->parts[0].mesh.positions == s.right->parts[0].mesh.positions);
+  CHECK(back->rightTrail->assignment.granularity == 70);
+  index::MapEntry map;
+  map.folderName = "f";
+  CHECK(json::Write(Convert(map, s, {}).ToParityJson()) == json::Write(Convert(map, *back, {}).ToParityJson()));
+}
+
+TEST(ValidatorRejectsBrokenPackages) {
+  auto pkg = reesabers::NewPackage("P", "P", "d");
+  reesabers::AddModule(pkg, reesabers::CustomModelModule("m", "missing.glb"));
+  pkg.Finish();
+  CHECK(!reesabers::Validate(pkg.bytes).ok);
+  auto empty = reesabers::NewPackage("P", "P", "d");
+  empty.Finish();
+  CHECK(!reesabers::Validate(empty.bytes).ok);
+  auto stray = reesabers::NewPackage("P", "P", "d");
+  Report r;
+  reesabers::AddModule(stray, reesabers::ConvertTrail(Trail(), r, "t").module);
+  stray.geometry.push_back({"geometry/extra.glb", "x"});
+  stray.Finish();
+  CHECK(!reesabers::Validate(stray.bytes).ok);
+  auto evil = reesabers::NewPackage("P", "P", "d");
+  reesabers::AddModule(evil, reesabers::CustomModelModule("m", "../x.glb"));
+  evil.Finish();
+  CHECK(!reesabers::Validate(evil.bytes).ok);
+}
+
+// --------------------------------------------------------------------------- output store
+TEST(OutputStoreOwnershipAndRollback) {
+  TempDir t;
+  OutputStore store(t.path / "Presets", t.path / "VTR");
+  index::MapEntry map;
+  map.folderName = "f";
+  map.songName = "Song";
+  SaberSource s;
+  s.right = Hand("assets/r.prefab");
+  auto r = Convert(map, s, {});
+  auto const& pkg = r.packages.at(0);
+
+  auto first = store.Install(pkg, "f");
+  CHECK(first.ok);
+  CHECK(store.IsOwned(first.installed));
+  CHECK(!first.backup);
+
+  // Reinstalling over our own unchanged file is allowed and backs it up.
+  auto second = store.Install(pkg, "f");
+  CHECK(second.ok && second.backup.has_value() && second.replacedOwned);
+
+  // A user-edited file is no longer ours: refuse to overwrite.
+  WriteText(second.installed, "user edit");
+  auto third = store.Install(pkg, "f");
+  CHECK(!third.ok);
+  CHECK(third.error.find("will not overwrite") != std::string::npos);
+
+  // A foreign file with the same name is never overwritten.
+  auto other = reesabers::NewPackage("Other", "Mine", "d");
+  Report rr;
+  reesabers::AddModule(other, reesabers::ConvertTrail(Trail(), rr, "t").module);
+  other.Finish();
+  WriteText(t.path / "Presets" / "Mine.reesaber", "someone else's preset");
+  CHECK(!store.Install(other, "f").ok);
+  std::string err;
+  CHECK(!store.RemoveOwned(t.path / "Presets" / "Mine.reesaber", err));
+
+  // Rollback of a fresh install removes it; cleanup only touches owned files.
+  fs::remove(t.path / "Presets" / "Mine.reesaber");
+  auto fresh = store.Install(other, "f");
+  CHECK(fresh.ok);
+  CHECK(store.Rollback(fresh, err));
+  CHECK(!fs::exists(fresh.installed));
+}
+
+int main() {
+  for (auto const& [name, fn] : Registry()) {
+    int before = gFailures;
+    fn();
+    std::printf("%s %s\n", gFailures == before ? "[ OK ]" : "[FAIL]", name);
+  }
+  std::printf("\n%d checks, %d failures\n", gChecks, gFailures);
+  return gFailures == 0 ? 0 : 1;
+}

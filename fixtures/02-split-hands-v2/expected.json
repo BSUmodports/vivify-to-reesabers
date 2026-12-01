@@ -1,0 +1,58 @@
+{
+  "format": "vtr-parity/1",
+  "status": "success",
+  "packages": [
+    {
+      "file": "VTR_Split_Hands_L.reesaber",
+      "presetSha256": "73fa6cdf9d77e3b3d2ae1c75b5fe0560d5e2ff6a1c2f258cdae0bdeeb608a6c8",
+      "geometry": [
+        {
+          "name": "geometry/left-0.glb",
+          "sha256": "c03ec2c82cfd0d4fe2900460dd2f7fd526e8547a9a59d390bf235127c5792587"
+        }
+      ],
+      "modules": 1,
+      "trails": 0
+    },
+    {
+      "file": "VTR_Split_Hands_R.reesaber",
+      "presetSha256": "1341160209c9717dc64ce88cb0e4dd521a7a1ae988f942c614f2bce26803094d",
+      "geometry": [
+        {
+          "name": "geometry/right-0.glb",
+          "sha256": "ba2589ddfa96bb8bcfdded5051aec21fc7c45a38a9a3636759a84b8389668e53"
+        }
+      ],
+      "modules": 1,
+      "trails": 0
+    }
+  ],
+  "metrics": {
+    "triangles": 48,
+    "polygons": 24,
+    "vertices": 48,
+    "convertedShaderCount": 1,
+    "sourceShaderCount": 1,
+    "fpsEstimate": {
+      "costMs": 0.04,
+      "budgetPercent": 0.4,
+      "estimatedFps": 90,
+      "basis": "Estimate, not a measurement: Quest 2 at 90 Hz, ~1.2M triangles per frame, 0.02 ms per draw, 0.12 ms per trail, 9 ms baseline for the rest of the map."
+    }
+  },
+  "diagnostics": [
+    "warning:convert.two_presets"
+  ],
+  "properties": [
+    "model:geometry:converted",
+    "model:materials:approximated",
+    "model:colors:skipped",
+    "model:geometry:converted",
+    "model:materials:approximated",
+    "model:colors:skipped"
+  ],
+  "index": {
+    "eligible": true,
+    "sabers": 2
+  }
+}

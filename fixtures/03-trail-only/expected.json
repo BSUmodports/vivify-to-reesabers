@@ -1,0 +1,41 @@
+{
+  "format": "vtr-parity/1",
+  "status": "success",
+  "packages": [
+    {
+      "file": "VTR_Trail_Only.reesaber",
+      "presetSha256": "8001be2b119f097eb0295472aa5dc2ff98bad8e542b678474a8bd902df28f8f2",
+      "geometry": [],
+      "modules": 1,
+      "trails": 1
+    }
+  ],
+  "metrics": {
+    "triangles": null,
+    "polygons": null,
+    "vertices": null,
+    "convertedShaderCount": 1,
+    "sourceShaderCount": 1,
+    "fpsEstimate": {
+      "costMs": 0.28,
+      "budgetPercent": 2.5,
+      "estimatedFps": 90,
+      "basis": "Estimate, not a measurement: Quest 2 at 90 Hz, ~1.2M triangles per frame, 0.02 ms per draw, 0.12 ms per trail, 9 ms baseline for the rest of the map."
+    }
+  },
+  "diagnostics": [],
+  "properties": [
+    "trail:trailDuration:approximated",
+    "trail:trailGranularity:approximated",
+    "trail:trailSamplingFrequency:skipped",
+    "trail:trailTopPos/trailBottomPos:approximated",
+    "trail:trail x/y offset:approximated",
+    "trail:trail shader:approximated",
+    "trail:trail texture:unsupported",
+    "trail:trail color:skipped"
+  ],
+  "index": {
+    "eligible": true,
+    "sabers": 2
+  }
+}

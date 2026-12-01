@@ -1,0 +1,21 @@
+{
+  "format": "vtr-parity/1",
+  "status": "failed",
+  "packages": [],
+  "metrics": {
+    "triangles": null,
+    "polygons": null,
+    "vertices": null,
+    "convertedShaderCount": null,
+    "sourceShaderCount": null,
+    "fpsEstimate": null
+  },
+  "diagnostics": [
+    "error:model.prefab_missing"
+  ],
+  "properties": [],
+  "index": {
+    "eligible": true,
+    "sabers": 1
+  }
+}

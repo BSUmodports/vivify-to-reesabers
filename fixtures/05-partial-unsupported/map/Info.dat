@@ -1,0 +1,28 @@
+{
+ "_version": "2.1.0",
+ "_songName": "Partial",
+ "_songAuthorName": "Fixture Artist",
+ "_levelAuthorName": "Fixture Mapper",
+ "_customData": {
+  "_assetBundle": {
+   "_android2021": 305419896,
+   "_windows2021": 1
+  }
+ },
+ "_difficultyBeatmapSets": [
+  {
+   "_beatmapCharacteristicName": "Standard",
+   "_difficultyBeatmaps": [
+    {
+     "_difficulty": "ExpertPlus",
+     "_beatmapFilename": "ExpertPlus.dat",
+     "_customData": {
+      "_requirements": [
+       "Vivify"
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}

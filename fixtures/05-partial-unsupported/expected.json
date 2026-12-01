@@ -1,0 +1,49 @@
+{
+  "format": "vtr-parity/1",
+  "status": "partial-success",
+  "packages": [
+    {
+      "file": "VTR_Partial_R.reesaber",
+      "presetSha256": "0ed3009ed8ecdec2dc131fda9deb9fc67f5e8510204f1053216fcbe4b9f4bb0a",
+      "geometry": [
+        {
+          "name": "geometry/right-0.glb",
+          "sha256": "977f733b05e0c8242a6470a66371ab39b3bdcd01a5bdb56da8799fbd210f2122"
+        }
+      ],
+      "modules": 2,
+      "trails": 1
+    }
+  ],
+  "metrics": {
+    "triangles": 12,
+    "polygons": 6,
+    "vertices": 12,
+    "convertedShaderCount": 2,
+    "sourceShaderCount": 1,
+    "fpsEstimate": {
+      "costMs": 0.32,
+      "budgetPercent": 2.9,
+      "estimatedFps": 90,
+      "basis": "Estimate, not a measurement: Quest 2 at 90 Hz, ~1.2M triangles per frame, 0.02 ms per draw, 0.12 ms per trail, 9 ms baseline for the rest of the map."
+    }
+  },
+  "diagnostics": [
+    "warning:trail.material_missing"
+  ],
+  "properties": [
+    "model:Sparks: ParticleSystemRenderer is not supported:unsupported",
+    "model:Body:approximated",
+    "model:geometry:converted",
+    "model:materials:approximated",
+    "model:colors:skipped",
+    "trail:trailDuration:approximated",
+    "trail:trailGranularity:approximated",
+    "trail:trailTopPos/trailBottomPos:approximated",
+    "trail:trail material:approximated"
+  ],
+  "index": {
+    "eligible": true,
+    "sabers": 1
+  }
+}

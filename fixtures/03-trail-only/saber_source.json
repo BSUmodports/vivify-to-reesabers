@@ -1,0 +1,72 @@
+{
+ "format": "vtr-saber-source/1",
+ "mapFolderName": "03-trail-only",
+ "songName": "Trail Only",
+ "bundleFile": "bundleAndroid2021.vivify",
+ "bundleSha256": "0000000000000000000000000000000000000000000000000000000000000000",
+ "bundleOrigin": "android",
+ "left": null,
+ "right": null,
+ "leftTrail": {
+  "asset": "assets/sabers/trail.mat",
+  "topPos": [
+   0.01,
+   0,
+   1.2
+  ],
+  "bottomPos": [
+   0.01,
+   0,
+   0.6
+  ],
+  "duration": 0.5,
+  "samplingFrequency": 60,
+  "granularity": 40,
+  "materialFound": true,
+  "material": {
+   "name": "Trail",
+   "shader": "Particles/Alpha Blended",
+   "color": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "mainTextureName": "trail_gradient",
+   "mainTextureReadable": false
+  }
+ },
+ "rightTrail": {
+  "asset": "assets/sabers/trail.mat",
+  "topPos": [
+   0.01,
+   0,
+   1.2
+  ],
+  "bottomPos": [
+   0.01,
+   0,
+   0.6
+  ],
+  "duration": 0.5,
+  "samplingFrequency": 60,
+  "granularity": 40,
+  "materialFound": true,
+  "material": {
+   "name": "Trail",
+   "shader": "Particles/Alpha Blended",
+   "color": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "mainTextureName": "trail_gradient",
+   "mainTextureReadable": false
+  }
+ },
+ "extraction": {
+  "diagnostics": [],
+  "properties": []
+ }
+}
