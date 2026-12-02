@@ -45,6 +45,10 @@ Mark each with date, VTR commit, Vivify-Quest and ReeSabers versions.
 | U1 | Config: all switches stay inside the left panel and can be scrolled to; Output: long text wraps, Try On is always reachable | not yet run |
 | C6 | "Preparing a readable copy" completes on large bundles (progress moves in 5 % steps); low memory gives a message, not a crash | not yet run |
 | T1 | Converted trail shows in ReeSabers with "Trail texture" on and off | not yet run |
+| C7 | Converting a map with a saber model no longer crashes at the end; the preview picture turns slowly | not yet run |
+| L1 | Opening the menu lists saber maps without pressing anything; reopening with no new maps is instant; adding a map shows it | not yet run |
+| L2 | Covers appear left of each title | not yet run |
 | F1 | Trail and model performance in a Vivify map stays within the shown estimate's order of magnitude | not yet run |
 
 If R1 fails, fix the format in `core/src/ReeSabers.cpp` only and update `kFormatVerifiedInGame`. If R3 fails, keep the message that a restart may be needed and look for a documented ReeSabers refresh path; do not fake one.
+- Nightly updater: with a CI nightly build installed and a newer nightly published, open the VTR menu; the version line says an update is ready; after restarting, the new commit shows and `Mods/VTR/backup/` holds the previous library. With "Nightly updates" off, nothing is downloaded.

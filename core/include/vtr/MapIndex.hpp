@@ -103,6 +103,7 @@ struct MapEntry {
   BundleInfo bundles;
   std::vector<SaberAssignment> sabers;  // in beat order, all difficulties
   std::vector<ColorScheme> colorSchemes;
+  std::string coverFile;  // Info.dat cover image, relative to the folder ("" = none)
   bool eligible = false;
   std::string ineligibleReason;
   Report report;
@@ -111,6 +112,11 @@ struct MapEntry {
   std::optional<SaberAssignment> PrimaryFor(Hand hand) const;
   std::string DisplayName() const;
   json::Value ToJson() const;
+  // True when the map assigns a custom saber model or trail.
+  bool HasCustomSaber() const;
+  // Full round-trippable form for the on-device index cache.
+  json::Value ToCacheJson() const;
+  static std::optional<MapEntry> FromCacheJson(json::Value const& v);
 };
 
 struct Limits {
@@ -127,12 +133,18 @@ struct Options {
   Limits limits;
   std::function<void(size_t done, size_t total)> progress;  // called from the indexing thread
   std::atomic<bool> const* cancel = nullptr;
+  // Previous IndexResult::cache. Folders whose stamp (folder, Info.dat and
+  // Vivify-conversion modification times) is unchanged are reused from it
+  // instead of being read again, so only new or changed maps are indexed.
+  json::Value const* cache = nullptr;
 };
 
 struct IndexResult {
   std::vector<MapEntry> maps;  // Vivify maps only (eligible and ineligible)
   size_t scannedFolders = 0;
   bool cancelled = false;
+  size_t reused = 0, indexed = 0;  // from the cache / read again
+  json::Value cache;               // pass back as Options::cache next time
   Report report;
   size_t EligibleCount() const;
 };

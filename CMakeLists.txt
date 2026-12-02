@@ -28,6 +28,16 @@ project(vtr VERSION ${MOD_VERSION})
 
 add_compile_definitions(MOD_ID="${MOD_ID}")
 add_compile_definitions(VERSION="${CMAKE_PROJECT_VERSION}")
+# Build identity for the nightly updater (set by CI; a local build has none and
+# is never replaced automatically).
+set(VTR_BUILD_COMMIT "$ENV{VTR_BUILD_COMMIT}")
+set(VTR_BUILD_TIME "$ENV{VTR_BUILD_TIME}")
+if(NOT VTR_BUILD_TIME)
+  set(VTR_BUILD_TIME 0)
+endif()
+set(VTR_BUILD_CHANNEL "$ENV{VTR_BUILD_CHANNEL}")  # "nightly", "stable" or "" (local)
+add_compile_definitions(VTR_BUILD_COMMIT="${VTR_BUILD_COMMIT}" VTR_BUILD_TIME=${VTR_BUILD_TIME}
+                        VTR_BUILD_CHANNEL="${VTR_BUILD_CHANNEL}")
 
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/core ${CMAKE_CURRENT_BINARY_DIR}/core)
 

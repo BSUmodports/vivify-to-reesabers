@@ -1,5 +1,7 @@
 #include "vtr/Zip.hpp"
 
+#include <zlib.h>
+
 #include "vtr/Hash.hpp"
 #include "vtr/Paths.hpp"
 
@@ -77,8 +79,38 @@ std::string WriteStored(std::vector<Entry> const& entries) {
   return out;
 }
 
+namespace {
+bool Inflate(std::string const& in, size_t expected, std::string& out) {
+  out.assign(expected, '\0');
+  z_stream zs{};
+  if (inflateInit2(&zs, -MAX_WBITS) != Z_OK) return false;
+  zs.next_in = reinterpret_cast<Bytef*>(const_cast<char*>(in.data()));
+  zs.avail_in = static_cast<uInt>(in.size());
+  zs.next_out = reinterpret_cast<Bytef*>(out.data());
+  zs.avail_out = static_cast<uInt>(out.size());
+  int rc = inflate(&zs, Z_FINISH);
+  bool ok = rc == Z_STREAM_END && zs.total_out == expected;
+  inflateEnd(&zs);
+  return ok;
+}
+
+std::optional<std::map<std::string, std::string>> Read(std::string const& bytes, std::string& error,
+                                                       ReadLimits const& limits, bool allowDeflate);
+}  // namespace
+
 std::optional<std::map<std::string, std::string>> ReadStored(std::string const& bytes, std::string& error,
                                                              ReadLimits const& limits) {
+  return Read(bytes, error, limits, false);
+}
+
+std::optional<std::map<std::string, std::string>> ReadAny(std::string const& bytes, std::string& error,
+                                                          ReadLimits const& limits) {
+  return Read(bytes, error, limits, true);
+}
+
+namespace {
+std::optional<std::map<std::string, std::string>> Read(std::string const& bytes, std::string& error,
+                                                       ReadLimits const& limits, bool allowDeflate) {
   if (bytes.size() < 22) {
     error = "archive too small";
     return std::nullopt;
@@ -122,7 +154,8 @@ std::optional<std::map<std::string, std::string>> ReadStored(std::string const& 
     }
     std::string name = bytes.substr(p + 46, nlen);
     p += 46 + nlen + xlen + clen;
-    if (method != 0 || csize != usize) {
+    bool const deflated = method == 8 && allowDeflate;
+    if ((method != 0 || csize != usize) && !deflated) {
       error = "entry '" + name + "' is compressed (only stored entries are accepted)";
       return std::nullopt;
     }
@@ -141,11 +174,19 @@ std::optional<std::map<std::string, std::string>> ReadStored(std::string const& 
       return std::nullopt;
     }
     size_t dataAt = local + 30 + R16(bytes, local + 26) + R16(bytes, local + 28);
-    if (static_cast<uint64_t>(dataAt) + usize > cdAt) {
+    if (static_cast<uint64_t>(dataAt) + csize > cdAt) {
       error = "entry '" + name + "' out of bounds";
       return std::nullopt;
     }
-    std::string data = bytes.substr(dataAt, usize);
+    std::string data = bytes.substr(dataAt, csize);
+    if (deflated) {
+      std::string inflated;
+      if (!Inflate(data, usize, inflated)) {
+        error = "entry '" + name + "' could not be decompressed";
+        return std::nullopt;
+      }
+      data = std::move(inflated);
+    }
     if (hash::Crc32(data) != crc) {
       error = "CRC mismatch in '" + name + "'";
       return std::nullopt;
@@ -157,5 +198,7 @@ std::optional<std::map<std::string, std::string>> ReadStored(std::string const& 
   }
   return files;
 }
+
+}  // namespace
 
 }  // namespace vtr::zip

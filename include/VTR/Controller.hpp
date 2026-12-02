@@ -45,7 +45,11 @@ class Controller {
 
   // Main thread only.
   void RefreshEnvironment();
-  void StartIndex();
+  // Indexes in the background. Unchanged map folders come from VTR's on-disk
+  // index cache, so only new or changed maps are read; `full` re-reads all.
+  void StartIndex(bool full = false);
+  // Called when the menu opens: indexes (incrementally) without a button press.
+  void AutoIndex();
   void Select(int index);
   void StartConvert();
   void StartTryOn();
@@ -73,8 +77,10 @@ class Controller {
   InstallState install;
   Progress progress;
   UpdateInfo update;
-  std::string status = "Press Index to find Vivify maps with custom sabers.";
+  NightlyResult nightly;  // nightly auto-update outcome this session
+  std::string status = "Looking for Vivify maps with custom sabers...";
   std::string previousCrash;  // "" when the last conversion finished
+  int indexGeneration = 0;    // increases each time an index finishes
 
  private:
   void Notify();

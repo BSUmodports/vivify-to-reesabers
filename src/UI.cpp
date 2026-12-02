@@ -1,6 +1,11 @@
 #include "VTR/UI.hpp"
 
 #include <cstdio>
+#include <cstring>
+#include <filesystem>
+#include <thread>
+#include <set>
+#include <map>
 
 #include "HMUI/CurvedTextMeshPro.hpp"
 #include "HMUI/ImageView.hpp"
@@ -15,7 +20,10 @@
 #include "UnityEngine/RectTransform.hpp"
 #include "UnityEngine/Transform.hpp"
 #include "TMPro/TextOverflowModes.hpp"
+#include "UnityEngine/HideFlags.hpp"
 #include "UnityEngine/Rect.hpp"
+#include "UnityEngine/Sprite.hpp"
+#include "UnityEngine/Texture2D.hpp"
 #include "UnityEngine/UI/Button.hpp"
 #include "UnityEngine/UI/ContentSizeFitter.hpp"
 #include "UnityEngine/UI/HorizontalLayoutGroup.hpp"
@@ -28,6 +36,9 @@
 #include "VTR/Config.hpp"
 #include "VTR/Controller.hpp"
 #include "VTR/Preview.hpp"
+#include "VTR/UpdateCheck.hpp"
+#include "bsml/shared/BSML/MainThreadScheduler.hpp"
+#include "vtr/Paths.hpp"
 #include "bsml/shared/BSML-Lite.hpp"
 #include "bsml/shared/BSML.hpp"
 #include "bsml/shared/BSML/Components/Backgroundable.hpp"
@@ -148,9 +159,62 @@ struct MainWidgets {
   UnityEngine::UI::Button* index = nullptr;
   UnityEngine::UI::Button* convert = nullptr;
   HMUI::CurvedTextMeshPro* vivify = nullptr;
-  size_t listedMaps = static_cast<size_t>(-1);
-  void const* listedIndex = nullptr;
+  int listedGeneration = -1;
 } gMain;
+
+// --------------------------------------------------------------------------- covers
+// Map covers, loaded in the background (file read) and turned into sprites on
+// the main thread a few at a time; kept for the session.
+std::map<std::string, SafePtrUnity<UnityEngine::Sprite>> gCovers;  // by map folder
+std::set<std::string> gCoverRequested;
+bool gCoversDirty = false;
+
+UnityEngine::Sprite* CoverFor(std::string const& folder) {
+  auto it = gCovers.find(folder);
+  return it != gCovers.end() && it->second ? it->second.ptr() : nullptr;
+}
+
+void ApplyCovers() {
+  gCoversDirty = false;
+  auto& c = Controller::Get();
+  if (!gMain.list || !c.index) return;
+  auto& data = gMain.list->data;
+  for (size_t i = 0; i < c.index->maps.size() && i < static_cast<size_t>(data.size()); i++)
+    if (auto* sprite = CoverFor(c.index->maps[i].folder.string())) data[i]->icon = sprite;
+  gMain.list->tableView->RefreshCellsContent();
+}
+
+void RequestCovers(std::vector<std::pair<std::string, std::filesystem::path>> wanted) {
+  if (wanted.empty()) return;
+  std::thread([wanted = std::move(wanted)]() {
+    for (auto const& [folder, file] : wanted) {
+      std::string error;
+      auto bytes = vtr::paths::ReadFileBounded(file, 4 * 1024 * 1024, error);
+      if (!bytes) continue;
+      BSML::MainThreadScheduler::Schedule([folder, data = std::move(*bytes)]() {
+        try {
+          auto arr = ArrayW<uint8_t>(static_cast<il2cpp_array_size_t>(data.size()));
+          std::memcpy(arr.begin(), data.data(), data.size());
+          auto* sprite = BSML::Utilities::LoadSpriteRaw(arr);
+          if (sprite == nullptr) return;
+          sprite->set_hideFlags(UnityEngine::HideFlags::DontUnloadUnusedAsset);
+          if (auto tex = sprite->get_texture()) tex->set_hideFlags(UnityEngine::HideFlags::DontUnloadUnusedAsset);
+          gCovers[folder] = sprite;
+          if (!gCoversDirty) {
+            gCoversDirty = true;
+            BSML::MainThreadScheduler::Schedule([]() {
+              try {
+                ApplyCovers();
+              } catch (...) {
+              }
+            });
+          }
+        } catch (...) {
+        }
+      });
+    }
+  }).detach();
+}
 
 // --------------------------------------------------------------------------- right
 struct RightWidgets {
@@ -211,6 +275,14 @@ void LeftViewController::DidActivate(bool firstActivation, bool, bool) {
       Config::Get().checkForUpdates = v;
       Config::Get().Save();
     }));
+    BSML::Lite::AddHoverHint(row(BSML::Lite::CreateToggle(parent, "Nightly updates", config.nightlyUpdates,
+                                                          [](bool v) {
+                                                            Config::Get().nightlyUpdates = v;
+                                                            Config::Get().Save();
+                                                          })),
+                             "Installs the newest nightly build of VTR by itself when you open this menu. It takes "
+                             "effect the next time Beat Saber starts. The previous version is kept in "
+                             "Mods/VTR/backup.");
     // Crash-recovery switches. VTR turns one off by itself if a conversion
     // crashed in that step; turn it back on here.
     BSML::Lite::AddHoverHint(
@@ -292,8 +364,8 @@ void MainViewController::DidActivate(bool firstActivation, bool, bool) {
     // 1. Version line, highest, outside the selection panel.
     auto* header = Group(BSML::Lite::CreateHorizontalLayoutGroup(root->get_transform()), 2.0f);
     header->set_childAlignment(TextAnchor::MiddleCenter);
-    SetHeight(header->get_gameObject(), 7);
-    gMain.version = Text(header->get_transform(), "VTR v" + Version(), 5, true, P - 24, 7);
+    SetHeight(header->get_gameObject(), 10);
+    gMain.version = Text(header->get_transform(), "VTR v" + Version(), 5, true, P - 24, 10);
     gMain.upgrade = BSML::Lite::CreateUIButton(header->get_transform(), "Upgrade", []() {
       auto const& u = Controller::Get().update;
       if (!u.releaseUrl.empty()) Application::OpenURL(u.releaseUrl);  // explicit click only; never auto-updates
@@ -332,9 +404,9 @@ void MainViewController::DidActivate(bool firstActivation, bool, bool) {
     });
     auto* buttons = Group(BSML::Lite::CreateHorizontalLayoutGroup(panel->get_transform()), 3.0f);
     buttons->set_childAlignment(TextAnchor::MiddleCenter);
-    gMain.index = BSML::Lite::CreateUIButton(buttons->get_transform(), "Index", []() { Controller::Get().StartIndex(); });
+    gMain.index = BSML::Lite::CreateUIButton(buttons->get_transform(), "Rescan", []() { Controller::Get().StartIndex(true); });
     BSML::Lite::AddHoverHint(gMain.index->get_gameObject(),
-                             "Scan your installed Vivify maps for converter bundles and custom sabers");
+                             "VTR finds new maps by itself when this menu opens. Rescan reads every map again.");
     gMain.convert = BSML::Lite::CreateUIButton(buttons->get_transform(), "Convert",
                                                []() { Controller::Get().StartConvert(); });
 
@@ -356,7 +428,12 @@ void MainViewController::Refresh() {
   if (!gMain.version) return;
   auto& c = Controller::Get();
   bool update = c.update.available;
-  gMain.version->set_text("VTR v" + Version() + (update ? "  (v" + c.update.latestVersion + " available)" : ""));
+  std::string build = BuildCommit().empty() ? std::string() : " <size=70%>(" + BuildCommit().substr(0, 7) + ")</size>";
+  std::string line = "VTR v" + Version() + build + (update ? "  (v" + c.update.latestVersion + " available)" : "");
+  if (!c.nightly.message.empty())
+    line += "\n<size=60%><color=" + std::string(c.nightly.installed ? "#7fff7f>" : "#ffd060>") + c.nightly.message +
+            "</color></size>";
+  gMain.version->set_text(line);
   gMain.version->set_color(update ? kRed : kWhite);
   gMain.upgrade->get_gameObject()->SetActive(update);
 
@@ -365,15 +442,17 @@ void MainViewController::Refresh() {
   gMain.progressFill->set_sizeDelta(Vector2(0, 0));
   gMain.progressLabel->set_text(c.progress.label);
 
-  // List contents change only after an index.
-  void const* indexId = c.index ? static_cast<void const*>(&*c.index) : nullptr;
-  size_t count = c.index ? c.index->maps.size() : 0;
-  if (indexId != gMain.listedIndex || count != gMain.listedMaps) {
-    gMain.listedIndex = indexId;
-    gMain.listedMaps = count;
+  // List contents change only after an index. Only maps with custom sabers are
+  // indexed into the list; each row shows the map's cover on the left.
+  if (c.indexGeneration != gMain.listedGeneration) {
+    gMain.listedGeneration = c.indexGeneration;
     gMain.list->data->Clear();
+    std::vector<std::pair<std::string, std::filesystem::path>> wanted;
     if (c.index)
       for (auto const& m : c.index->maps) {
+        std::string key = m.folder.string();
+        if (!m.coverFile.empty() && !gCovers.count(key) && gCoverRequested.insert(key).second)
+          if (auto file = vtr::paths::SafeJoin(m.folder, m.coverFile)) wanted.emplace_back(key, *file);
         std::string sub;
         if (m.eligible) {
           auto best = m.bundles.Best();
@@ -388,10 +467,12 @@ void MainViewController::Refresh() {
         } else {
           sub = "<color=#aaaaaa>" + m.ineligibleReason + "</color>";
         }
-        gMain.list->data->Add(BSML::CustomCellInfo::construct(m.DisplayName(), sub));
+        gMain.list->data->Add(BSML::CustomCellInfo::construct(m.DisplayName(), sub, CoverFor(key)));
       }
     gMain.list->tableView->ReloadData();
     gMain.list->tableView->ClearSelection();
+    if (c.selected >= 0) gMain.list->tableView->SelectCellWithIdx(c.selected, false);
+    RequestCovers(std::move(wanted));
   }
   if (c.index && c.selected >= 0 && c.selected < static_cast<int>(c.index->maps.size())) {
     auto const& m = c.index->maps[c.selected];
@@ -428,6 +509,11 @@ void RightViewController::DidActivate(bool firstActivation, bool, bool) {
     area->set_childAlignment(TextAnchor::MiddleCenter);
     SetHeight(area->get_gameObject(), 26);
     gRight.previewAnchor = area->get_transform();
+    // The preview is a plain UI image drawn on the CPU (see Preview.hpp).
+    auto* image = BSML::Lite::CreateImage(area->get_transform(), BSML::Utilities::ImageResources::GetBlankSprite());
+    image->set_preserveAspect(true);
+    SetHeight(image->get_gameObject(), 24, 24);
+    Preview::Attach(image);
     gRight.placeholder = Text(area->get_transform(), "<color=#aaaaaa>No converted saber yet</color>", 3.2f, false, T, 12);
     gRight.placeholder->set_alignment(TMPro::TextAlignmentOptions::Center);
     gRight.tryOn = BSML::Lite::CreateUIButton(root->get_transform(), "Try On", []() { Controller::Get().StartTryOn(); });
@@ -458,6 +544,7 @@ void RightViewController::DidDeactivate(bool, bool) { Preview::SetVisible(false)
 void RightViewController::OnDestroy() {
   Controller::Get().Unsubscribe(this);
   Preview::Clear();
+  Preview::Attach(nullptr);
   gRight = {};
 }
 
@@ -467,7 +554,7 @@ void RightViewController::Refresh() {
   auto const* r = c.result ? &*c.result : nullptr;
   if (r != gRight.shownResult) {
     gRight.shownResult = r;
-    if (r && Config::Get().showPreview) Preview::Show(gRight.previewAnchor, r->preview);
+    if (r && Config::Get().showPreview) Preview::Show(r->preview);
     else Preview::Clear();
   }
   bool hasModel = r && !r->preview.empty();
@@ -546,6 +633,7 @@ void VTRFlowCoordinator::DidActivate(bool firstActivation, bool, bool) {
   auto& c = Controller::Get();
   c.RefreshEnvironment();
   c.CheckUpdates();
+  c.AutoIndex();  // only new or changed map folders are read
 }
 
 void VTRFlowCoordinator::BackButtonWasPressed(HMUI::ViewController*) {
