@@ -14,6 +14,9 @@
 * Added: maps no longer need to be converted first. VTR converts from the original PC bundle too (it makes its own private Quest-loadable copy), and from Quest bundles made by the Vivify Quest converter app, Vivify's on-device cache (new and old layouts) or any bundle file with an unusual name
 * Added: PC textures (BC/DXT compressed) are decoded so they still show up
 * Added: the map list says which bundle each map will be converted from
+* Fixed (needs re-testing): crash at "Preparing a readable copy of the bundle". The copy no longer loads the whole bundle into memory (it streams it block by block and only keeps the small parts it changes), shows real progress, and refuses with a clear message instead of crashing when the headset is short on memory
+* Fixed: Config settings spilling past the edges of the left panel, and the Output panel stretching to fit long text and hiding the "Try On" button. Text now wraps inside fixed-width panels, long messages are cut off with "...", and Try On sits right under the preview
+* Fixed (needs re-testing): converted trails not showing. Trail textures that are transparent or black (made for the map's own shader) are no longer used as-is: alpha is taken from brightness, or the texture is left out so the trail still shows in your saber colour. New "Trail texture" switch in Config to turn trail textures off
 
 ## Unreleased (0.0.2 fixes) (Authored by Blazer)
 

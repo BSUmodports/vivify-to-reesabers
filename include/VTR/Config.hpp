@@ -11,6 +11,7 @@ struct Config {
   // to follow, so this is VTR's clearly labelled fallback toggle.
   MeshCountMode meshCountMode = MeshCountMode::Triangles;
   bool convertTrails = true;
+  bool trailTextures = true;  // embed the map's trail texture (off: plain trail)
   bool checkForUpdates = true;
   // Crash-recovery switches: turned off automatically when a conversion
   // crashed in that step, and back on by the player in Config.

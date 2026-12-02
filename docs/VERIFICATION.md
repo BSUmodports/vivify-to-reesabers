@@ -42,6 +42,9 @@ Mark each with date, VTR commit, Vivify-Quest and ReeSabers versions.
 | B1 | A map with only `bundleWindows2021.vivify` (never played): converts with model and textures (from a retargeted copy) | not yet run |
 | B2 | A map converted with the Vivify Quest converter app (`bundleAndroid2021.vivify` beside the PC bundle): uses the Quest bundle | not yet run |
 | B3 | A map Vivify converted on device (cache only): uses `ConvertedBundles` | not yet run |
+| U1 | Config: all switches stay inside the left panel and can be scrolled to; Output: long text wraps, Try On is always reachable | not yet run |
+| C6 | "Preparing a readable copy" completes on large bundles (progress moves in 5 % steps); low memory gives a message, not a crash | not yet run |
+| T1 | Converted trail shows in ReeSabers with "Trail texture" on and off | not yet run |
 | F1 | Trail and model performance in a Vivify map stays within the shown estimate's order of magnitude | not yet run |
 
 If R1 fails, fix the format in `core/src/ReeSabers.cpp` only and update `kFormatVerifiedInGame`. If R3 fails, keep the message that a restart may be needed and look for a documented ReeSabers refresh path; do not fake one.

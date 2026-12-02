@@ -16,4 +16,14 @@ std::string EncodeRgba(uint32_t width, uint32_t height, uint8_t const* rgba);
 bool Downscale(uint32_t width, uint32_t height, uint8_t const* rgba, uint32_t maxSide, uint32_t& outW, uint32_t& outH,
                std::string& out);
 
+enum class TrailTextureFix { Unchanged, AlphaFromBrightness, Invisible };
+
+// Trail textures from map shaders are often made for additive blending: RGB
+// carries the shape and alpha is 0 everywhere, or the image is nearly black.
+// In ReeSabers such a texture can make the trail vanish. With no usable alpha,
+// alpha is taken from brightness; when the result would still be invisible
+// (mean of brightness x alpha under 2 %), returns Invisible and the caller
+// should not use the texture. `rgba` is width*height*4, modified in place.
+TrailTextureFix PrepareTrailTexture(std::string& rgba);
+
 }  // namespace vtr::png

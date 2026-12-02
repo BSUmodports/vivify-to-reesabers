@@ -651,58 +651,73 @@ SerializedFile ParseSerialized(uint8_t const* data, size_t size) {
 
 }  // namespace
 
-bool ReadArchive(std::filesystem::path const& file, Archive& out, std::string& error, uint64_t maxUncompressed) {
-  std::error_code ec;
-  if (!std::filesystem::is_regular_file(std::filesystem::symlink_status(file, ec))) {
-    error = "bundle is not a regular file";
-    return false;
-  }
-  uint64_t fileSize = std::filesystem::file_size(file, ec);
-  if (ec || fileSize > maxUncompressed) {
-    error = "bundle is too large";
-    return false;
-  }
-  std::ifstream in(file, std::ios::binary);
-  std::vector<uint8_t> raw(static_cast<size_t>(fileSize));
-  if (!in.read(reinterpret_cast<char*>(raw.data()), static_cast<std::streamsize>(raw.size()))) {
+namespace {
+
+struct BlockRef {
+  uint32_t u = 0, c = 0;
+  uint16_t f = 0;
+  uint64_t fileOffset = 0, dataOffset = 0;
+};
+
+struct Layout {
+  uint32_t formatVersion = 0;
+  std::string unityVersion, unityRevision;
+  std::vector<BlockRef> blocks;
+  std::vector<Archive::Node> nodes;
+  uint64_t total = 0;
+  uint32_t maxU = 0, maxC = 0;
+};
+
+bool ReadAt(std::ifstream& in, uint64_t offset, size_t count, std::vector<uint8_t>& out) {
+  out.resize(count);
+  if (count == 0) return true;
+  in.clear();
+  in.seekg(static_cast<std::streamoff>(offset), std::ios::beg);
+  return static_cast<bool>(in.read(reinterpret_cast<char*>(out.data()), static_cast<std::streamsize>(count)));
+}
+
+// Reads only the header and the block/directory table, never the data.
+bool ReadLayout(std::ifstream& in, uint64_t fileSize, Layout& L, std::string& error, uint64_t maxUncompressed) {
+  std::vector<uint8_t> head;
+  if (!ReadAt(in, 0, static_cast<size_t>(std::min<uint64_t>(fileSize, 512)), head)) {
     error = "cannot read bundle";
     return false;
   }
-  Reader r(raw.data(), raw.size());
+  Reader r(head.data(), head.size());
   if (r.cstr(16) != "UnityFS") {
     error = "not a UnityFS bundle";
     return false;
   }
-  out.formatVersion = r.u32be();
-  out.unityVersion = r.cstr(64);
-  out.unityRevision = r.cstr(64);
+  L.formatVersion = r.u32be();
+  L.unityVersion = r.cstr(64);
+  L.unityRevision = r.cstr(64);
   r.u64be();  // total size
   uint32_t compressedInfo = r.u32be(), uncompressedInfo = r.u32be(), flags = r.u32be();
   if (!r.ok() || uncompressedInfo == 0 || uncompressedInfo > 64u * 1024 * 1024) {
     error = "bundle header is corrupt";
     return false;
   }
-  if (out.formatVersion >= 7) r.align(16);
+  if (L.formatVersion >= 7) r.align(16);
   uint64_t afterHeader = r.pos(), infoAt, blocksAt;
   if (flags & kBlocksInfoAtEnd) {
-    if (compressedInfo > raw.size()) {
+    if (compressedInfo > fileSize) {
       error = "bundle header is corrupt";
       return false;
     }
-    infoAt = raw.size() - compressedInfo;
+    infoAt = fileSize - compressedInfo;
     blocksAt = afterHeader;
   } else {
     infoAt = afterHeader;
     blocksAt = afterHeader + compressedInfo;
   }
   if (flags & kPaddingAtStart) blocksAt += (16 - blocksAt % 16) % 16;
-  if (infoAt + compressedInfo > raw.size()) {
+  std::vector<uint8_t> infoRaw;
+  if (infoAt + compressedInfo > fileSize || !ReadAt(in, infoAt, compressedInfo, infoRaw)) {
     error = "bundle block table is out of bounds";
     return false;
   }
   std::vector<uint8_t> info(uncompressedInfo);
-  if (!Decompress(flags & kCompressionMask, raw.data() + infoAt, compressedInfo, info.data(), info.size(), error))
-    return false;
+  if (!Decompress(flags & kCompressionMask, infoRaw.data(), infoRaw.size(), info.data(), info.size(), error)) return false;
   Reader ir(info.data(), info.size());
   ir.skip(16);
   uint32_t blockCount = ir.u32be();
@@ -710,25 +725,26 @@ bool ReadArchive(std::filesystem::path const& file, Archive& out, std::string& e
     error = "bundle block table is corrupt";
     return false;
   }
-  struct Block {
-    uint32_t u, c;
-    uint16_t f;
-  };
-  std::vector<Block> blocks(blockCount);
-  uint64_t total = 0;
-  for (auto& b : blocks) {
+  uint64_t fileOffset = blocksAt;
+  L.blocks.resize(blockCount);
+  for (auto& b : L.blocks) {
     b.u = ir.u32be();
     b.c = ir.u32be();
     b.f = ir.u16be();
-    total += b.u;
+    b.fileOffset = fileOffset;
+    b.dataOffset = L.total;
+    fileOffset += b.c;
+    L.total += b.u;
+    L.maxU = std::max(L.maxU, b.u);
+    L.maxC = std::max(L.maxC, b.c);
   }
   uint32_t nodeCount = ir.u32be();
-  if (!ir.ok() || nodeCount > (1u << 20) || total > maxUncompressed) {
-    error = "bundle is corrupt or too large";
+  if (!ir.ok() || nodeCount > (1u << 20) || L.total > maxUncompressed || fileOffset > fileSize) {
+    error = fileOffset > fileSize ? "bundle blocks run past the end of the file" : "bundle is corrupt or too large";
     return false;
   }
-  out.nodes.resize(nodeCount);
-  for (auto& n : out.nodes) {
+  L.nodes.resize(nodeCount);
+  for (auto& n : L.nodes) {
     n.offset = ir.u64be();
     n.size = ir.u64be();
     n.flags = ir.u32be();
@@ -738,30 +754,75 @@ bool ReadArchive(std::filesystem::path const& file, Archive& out, std::string& e
     error = "bundle directory is corrupt";
     return false;
   }
-  out.data.assign(static_cast<size_t>(total), 0);
-  uint64_t src = blocksAt, dst = 0;
-  for (auto const& b : blocks) {
-    if (src + b.c > raw.size()) {
-      error = "bundle block runs past the end of the file";
-      return false;
-    }
-    if (!Decompress(b.f & kCompressionMask, raw.data() + src, b.c, out.data.data() + dst, b.u, error)) return false;
-    src += b.c;
-    dst += b.u;
-  }
-  for (auto const& n : out.nodes)
-    if (n.offset > out.data.size() || n.size > out.data.size() - n.offset) {
+  for (auto const& n : L.nodes)
+    if (n.offset > L.total || n.size > L.total - n.offset) {
       error = "bundle directory points outside the data";
       return false;
     }
   return true;
 }
 
+bool ReadBlockInto(std::ifstream& in, BlockRef const& b, std::vector<uint8_t>& comp, uint8_t* dst, std::string& error) {
+  if (!ReadAt(in, b.fileOffset, b.c, comp)) {
+    error = "bundle block could not be read";
+    return false;
+  }
+  return Decompress(b.f & kCompressionMask, comp.data(), comp.size(), dst, b.u, error);
+}
+
+bool OpenBundle(std::filesystem::path const& file, std::ifstream& in, uint64_t& size, std::string& error) {
+  std::error_code ec;
+  if (!std::filesystem::is_regular_file(std::filesystem::symlink_status(file, ec))) {
+    error = "bundle is not a regular file";
+    return false;
+  }
+  size = std::filesystem::file_size(file, ec);
+  if (ec) {
+    error = "cannot stat bundle";
+    return false;
+  }
+  in.open(file, std::ios::binary);
+  if (!in) {
+    error = "cannot open bundle";
+    return false;
+  }
+  return true;
+}
+
+}  // namespace
+
+std::optional<uint64_t> AvailableMemoryBytes() {
+  std::ifstream in("/proc/meminfo");
+  std::string key;
+  uint64_t value = 0;
+  std::string unit;
+  while (in >> key >> value >> unit)
+    if (key == "MemAvailable:") return value * 1024;
+  return std::nullopt;
+}
+
+bool ReadArchive(std::filesystem::path const& file, Archive& out, std::string& error, uint64_t maxUncompressed) {
+  std::ifstream in;
+  uint64_t size = 0;
+  if (!OpenBundle(file, in, size, error)) return false;
+  Layout L;
+  if (!ReadLayout(in, size, L, error, maxUncompressed)) return false;
+  out.formatVersion = L.formatVersion;
+  out.unityVersion = L.unityVersion;
+  out.unityRevision = L.unityRevision;
+  out.nodes = L.nodes;
+  out.data.assign(static_cast<size_t>(L.total), 0);
+  std::vector<uint8_t> comp;
+  for (auto const& b : L.blocks)
+    if (!ReadBlockInto(in, b, comp, out.data.data() + b.dataOffset, error)) return false;
+  return true;
+}
+
 namespace {
-// Header + block table; the data follows unchanged.
-std::vector<uint8_t> ArchiveHeaderBytes(Archive const& a) {
+// Header + block table for `total` bytes of stored data; the data follows.
+std::vector<uint8_t> ArchiveHeaderBytes(Archive const& a, uint64_t total) {
   std::vector<uint8_t> info(16, 0);  // hash: not checked by Unity for stored blocks
-  uint64_t remaining = a.data.size();
+  uint64_t remaining = total;
   PutU32(info, static_cast<uint32_t>((remaining + kBlockSize - 1) / kBlockSize));
   while (remaining > 0) {
     uint32_t chunk = static_cast<uint32_t>(std::min<uint64_t>(remaining, kBlockSize));
@@ -790,14 +851,14 @@ std::vector<uint8_t> ArchiveHeaderBytes(Archive const& a) {
   if (a.formatVersion >= 7)
     while (out.size() % 16) out.push_back(0);
   out.insert(out.end(), info.begin(), info.end());
-  uint64_t total = out.size() + a.data.size();
-  for (int i = 0; i < 8; i++) out[sizeAt + i] = static_cast<uint8_t>(total >> (56 - 8 * i));
+  uint64_t fileTotal = out.size() + total;
+  for (int i = 0; i < 8; i++) out[sizeAt + i] = static_cast<uint8_t>(fileTotal >> (56 - 8 * i));
   return out;
 }
 }  // namespace
 
 std::vector<uint8_t> WriteArchive(Archive const& a) {
-  std::vector<uint8_t> out = ArchiveHeaderBytes(a);
+  std::vector<uint8_t> out = ArchiveHeaderBytes(a, a.data.size());
   out.insert(out.end(), a.data.begin(), a.data.end());
   return out;
 }
@@ -813,7 +874,7 @@ bool WriteArchiveFile(Archive const& a, std::filesystem::path const& dest, std::
       error = "cannot write " + tmp.string();
       return false;
     }
-    auto header = ArchiveHeaderBytes(a);
+    auto header = ArchiveHeaderBytes(a, a.data.size());
     os.write(reinterpret_cast<char const*>(header.data()), static_cast<std::streamsize>(header.size()));
     os.write(reinterpret_cast<char const*>(a.data.data()), static_cast<std::streamsize>(a.data.size()));
     os.flush();
@@ -833,52 +894,67 @@ bool WriteArchiveFile(Archive const& a, std::filesystem::path const& dest, std::
   return true;
 }
 
+namespace {
+// Sets m_IsReadable on every Mesh/Texture2D of one serialized file in place.
+void MarkNodeReadable(uint8_t* base, size_t size, BundleSummary& s) {
+  SerializedFile f = ParseSerialized(base, size);
+  if (!f.parsed) return;
+  s.serializedFiles++;
+  for (auto const& o : f.objects) {
+    if (o.typeIndex < 0 || static_cast<size_t>(o.typeIndex) >= f.types.size()) continue;
+    auto const& t = f.types[static_cast<size_t>(o.typeIndex)];
+    bool const isMesh = t.classId == kClassMesh;
+    if (!isMesh && t.classId != kClassTexture2D) continue;
+    if (!f.typeTree || t.nodes.empty() || o.start > size || o.size > size - o.start) {
+      if (isMesh) s.meshesWithoutTypeTree++;
+      continue;
+    }
+    Reader r(base + o.start, o.size);
+    r.big(f.bigEndian);
+    bool found = false;
+    for (size_t child : Children(t.nodes, 0)) {
+      if (!r.ok()) break;
+      size_t before = r.pos();
+      bool isFlag = NodeName(t, t.nodes[child]) == "m_IsReadable";
+      Walk(r, t, child, 1);
+      if (!isFlag) continue;
+      if (t.nodes[child].byteSize == 1 && r.ok() && before < o.size) {
+        uint8_t& flag = base[o.start + before];
+        if (flag <= 1) {  // only touch a byte that really is a bool
+          found = true;
+          if (isMesh) {
+            s.meshes++;
+            if (flag) s.meshesAlreadyReadable++;
+            else s.meshesPatched++;
+          } else {
+            s.textures++;
+            if (!flag) s.texturesPatched++;
+          }
+          flag = 1;
+        }
+      }
+      break;
+    }
+    if (!found && isMesh) s.meshesWithoutTypeTree++;
+  }
+}
+
+// Sets m_TargetPlatform of one serialized file to Android in place.
+void RetargetNode(uint8_t* base, size_t size, BundleSummary& s) {
+  SerializedFile f = ParseSerialized(base, size);
+  if (!f.parsed || f.platformOffset + 4 > size) return;
+  if (s.sourcePlatform < 0) s.sourcePlatform = f.platform;
+  if (f.platform == kBuildTargetAndroid) return;
+  uint32_t v = static_cast<uint32_t>(kBuildTargetAndroid);
+  for (int i = 0; i < 4; i++) base[f.platformOffset + i] = static_cast<uint8_t>(f.bigEndian ? v >> (8 * (3 - i)) : v >> (8 * i));
+  s.retargeted++;
+}
+}  // namespace
+
 BundleSummary MarkMeshesReadable(Archive& archive) {
   BundleSummary s;
   s.unityVersion = archive.unityVersion;
-  for (auto const& node : archive.nodes) {
-    uint8_t* base = archive.data.data() + node.offset;
-    SerializedFile f = ParseSerialized(base, static_cast<size_t>(node.size));
-    if (!f.parsed) continue;
-    s.serializedFiles++;
-    for (auto const& o : f.objects) {
-      if (o.typeIndex < 0 || static_cast<size_t>(o.typeIndex) >= f.types.size()) continue;
-      auto const& t = f.types[static_cast<size_t>(o.typeIndex)];
-      bool const isMesh = t.classId == kClassMesh;
-      if (!isMesh && t.classId != kClassTexture2D) continue;
-      if (!f.typeTree || t.nodes.empty() || o.start > node.size || o.size > node.size - o.start) {
-        if (isMesh) s.meshesWithoutTypeTree++;
-        continue;
-      }
-      Reader r(base + o.start, o.size);
-      r.big(f.bigEndian);
-      bool found = false;
-      for (size_t child : Children(t.nodes, 0)) {
-        if (!r.ok()) break;
-        size_t before = r.pos();
-        bool isFlag = NodeName(t, t.nodes[child]) == "m_IsReadable";
-        Walk(r, t, child, 1);
-        if (!isFlag) continue;
-        if (t.nodes[child].byteSize == 1 && r.ok() && before < o.size) {
-          uint8_t& flag = base[o.start + before];
-          if (flag <= 1) {  // only touch a byte that really is a bool
-            found = true;
-            if (isMesh) {
-              s.meshes++;
-              if (flag) s.meshesAlreadyReadable++;
-              else s.meshesPatched++;
-            } else {
-              s.textures++;
-              if (!flag) s.texturesPatched++;
-            }
-            flag = 1;
-          }
-        }
-        break;
-      }
-      if (!found && isMesh) s.meshesWithoutTypeTree++;
-    }
-  }
+  for (auto const& node : archive.nodes) MarkNodeReadable(archive.data.data() + node.offset, static_cast<size_t>(node.size), s);
   s.ok = true;
   return s;
 }
@@ -897,35 +973,119 @@ std::string BuildTargetName(int32_t target) {
 }
 
 void RetargetToAndroid(Archive& archive, BundleSummary& summary) {
-  for (auto const& node : archive.nodes) {
-    uint8_t* base = archive.data.data() + node.offset;
-    SerializedFile f = ParseSerialized(base, static_cast<size_t>(node.size));
-    if (!f.parsed || f.platformOffset + 4 > node.size) continue;
-    if (summary.sourcePlatform < 0) summary.sourcePlatform = f.platform;
-    if (f.platform == kBuildTargetAndroid) continue;
-    uint32_t v = static_cast<uint32_t>(kBuildTargetAndroid);
-    for (int i = 0; i < 4; i++)
-      base[f.platformOffset + i] = static_cast<uint8_t>(f.bigEndian ? v >> (8 * (3 - i)) : v >> (8 * i));
-    summary.retargeted++;
-  }
+  for (auto const& node : archive.nodes) RetargetNode(archive.data.data() + node.offset, static_cast<size_t>(node.size), summary);
 }
 
 BundleSummary MakeReadableCopy(std::filesystem::path const& source, std::filesystem::path const& dest,
                                CopyOptions const& options) {
+  // Streamed: only the serialized files (small; mesh vertex and texture pixel
+  // data live in the .resS nodes) are held in memory, plus one block at a
+  // time. The old version held the whole compressed and decompressed bundle
+  // at once, which on Quest could get the game killed for memory.
   BundleSummary s;
-  Archive a;
-  if (!ReadArchive(source, a, s.error)) return s;
-  BundleSummary platform;
-  if (options.retargetToAndroid) RetargetToAndroid(a, platform);
-  if (options.markReadable) {
-    s = MarkMeshesReadable(a);
-  } else {
-    s.ok = true;
-    s.unityVersion = a.unityVersion;
+  std::ifstream in;
+  uint64_t fileSize = 0;
+  if (!OpenBundle(source, in, fileSize, s.error)) return s;
+  Layout L;
+  if (!ReadLayout(in, fileSize, L, s.error, 4ull * 1024 * 1024 * 1024)) return s;
+  s.unityVersion = L.unityVersion;
+
+  auto isSerialized = [](Archive::Node const& n) {
+    if (n.flags & 4) return true;  // ArchiveNodeFlags.SerializedFile
+    auto dot = n.path.rfind('.');
+    return dot == std::string::npos || n.path.find('/', dot) != std::string::npos;
+  };
+  std::vector<size_t> serialized;
+  uint64_t serializedBytes = 0;
+  for (size_t i = 0; i < L.nodes.size(); i++)
+    if (isSerialized(L.nodes[i])) {
+      serialized.push_back(i);
+      serializedBytes += L.nodes[i].size;
+    }
+  uint64_t const needed = serializedBytes + L.maxU + L.maxC;
+  s.memoryNeeded = needed;
+  if (auto avail = options.availableMemory ? options.availableMemory : AvailableMemoryBytes()) {
+    s.memoryAvailable = *avail;
+    if (needed > *avail / 2) {
+      s.error = "needs about " + std::to_string(needed >> 20) + " MB of free memory but only " +
+                std::to_string(*avail >> 20) + " MB is available";
+      return s;
+    }
   }
-  s.sourcePlatform = platform.sourcePlatform;
-  s.retargeted = platform.retargeted;
-  if (!WriteArchiveFile(a, dest, s.error)) s.ok = false;
+
+  // Pass 1: decompress block by block, keeping only the serialized files.
+  std::vector<std::vector<uint8_t>> files(serialized.size());
+  for (size_t k = 0; k < serialized.size(); k++) files[k].resize(static_cast<size_t>(L.nodes[serialized[k]].size));
+  std::vector<uint8_t> buf(L.maxU), comp;
+  auto overlap = [&](BlockRef const& b, size_t k, auto&& fn) {
+    auto const& n = L.nodes[serialized[k]];
+    uint64_t lo = std::max(b.dataOffset, n.offset), hi = std::min(b.dataOffset + b.u, n.offset + n.size);
+    if (lo < hi) fn(static_cast<size_t>(lo - b.dataOffset), static_cast<size_t>(lo - n.offset), static_cast<size_t>(hi - lo));
+  };
+  bool single = false;  // a one-block bundle stays decoded in `buf` for pass 2
+  for (size_t bi = 0; bi < L.blocks.size(); bi++) {
+    auto const& b = L.blocks[bi];
+    bool touches = false;
+    for (size_t k = 0; k < serialized.size(); k++) overlap(b, k, [&](size_t, size_t, size_t) { touches = true; });
+    if (!touches) continue;
+    if (!ReadBlockInto(in, b, comp, buf.data(), s.error)) return s;
+    single = L.blocks.size() == 1;
+    for (size_t k = 0; k < serialized.size(); k++)
+      overlap(b, k, [&](size_t from, size_t to, size_t len) { std::memcpy(files[k].data() + to, buf.data() + from, len); });
+    if (options.progress) options.progress(0.5f * static_cast<float>(bi + 1) / static_cast<float>(L.blocks.size()));
+  }
+
+  // Patch the serialized files.
+  for (auto& f : files) {
+    if (options.retargetToAndroid) RetargetNode(f.data(), f.size(), s);
+    if (options.markReadable) MarkNodeReadable(f.data(), f.size(), s);
+  }
+
+  // Pass 2: write the uncompressed copy, overlaying the patched files.
+  std::error_code ec;
+  std::filesystem::create_directories(dest.parent_path(), ec);
+  std::filesystem::path tmp = dest;
+  tmp += ".part";
+  {
+    std::ofstream os(tmp, std::ios::binary | std::ios::trunc);
+    if (!os) {
+      s.error = "cannot write " + tmp.string();
+      return s;
+    }
+    Archive header;
+    header.formatVersion = L.formatVersion;
+    header.unityVersion = L.unityVersion;
+    header.unityRevision = L.unityRevision;
+    header.nodes = L.nodes;
+    auto bytes = ArchiveHeaderBytes(header, L.total);
+    os.write(reinterpret_cast<char const*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+    for (size_t bi = 0; bi < L.blocks.size() && os; bi++) {
+      auto const& b = L.blocks[bi];
+      if (!single && !ReadBlockInto(in, b, comp, buf.data(), s.error)) {
+        os.close();
+        std::filesystem::remove(tmp, ec);
+        return s;
+      }
+      for (size_t k = 0; k < serialized.size(); k++)
+        overlap(b, k, [&](size_t from, size_t to, size_t len) { std::memcpy(buf.data() + from, files[k].data() + to, len); });
+      os.write(reinterpret_cast<char const*>(buf.data()), static_cast<std::streamsize>(b.u));
+      if (options.progress) options.progress(0.5f + 0.5f * static_cast<float>(bi + 1) / static_cast<float>(L.blocks.size()));
+    }
+    os.flush();
+    if (!os) {
+      os.close();
+      std::filesystem::remove(tmp, ec);
+      s.error = "writing the bundle copy failed (out of space?)";
+      return s;
+    }
+  }
+  std::filesystem::rename(tmp, dest, ec);
+  if (ec) {
+    std::filesystem::remove(tmp, ec);
+    s.error = "cannot move the bundle copy into place";
+    return s;
+  }
+  s.ok = true;
   return s;
 }
 

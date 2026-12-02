@@ -4,7 +4,7 @@
   "packages": [
     {
       "file": "VTR_Partial_R.reesaber",
-      "presetSha256": "c0441000dd8c92a2ff6e75d9ee044980f4503ceec06fe867ada55ca681fd1300",
+      "presetSha256": "11f61b111599f23140619efeff93d9bf45fc685f04567d7a2605ed6ec9d84c20",
       "geometry": [
         {
           "name": "geometry/right-0.glb",

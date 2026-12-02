@@ -1,6 +1,7 @@
 #include "VTR/Controller.hpp"
 
 #include <filesystem>
+#include <memory>
 #include <thread>
 
 #include "VTR/BundleExtractor.hpp"
@@ -261,6 +262,15 @@ void Controller::StartConvert() {
         vtr::unity::CopyOptions copyOptions;
         copyOptions.markReadable = useCopy;
         copyOptions.retargetToAndroid = true;
+        auto lastShown = std::make_shared<int>(-1);
+        copyOptions.progress = [this, lastShown](float f) {
+          int pct = static_cast<int>(f * 100.0f);
+          if (pct / 5 == *lastShown / 5) return;  // every 5 %
+          *lastShown = pct;
+          OnMain([this, f, pct]() {
+            SetProgress(Phase::Hashing, 0.15f + 0.15f * f, "Preparing a readable copy of the bundle " + std::to_string(pct) + "%");
+          });
+        };
         summary = vtr::unity::MakeReadableCopy(bundle, copy, copyOptions);
       } catch (std::exception const& e) {
         summary.ok = false;
@@ -277,12 +287,24 @@ void Controller::StartConvert() {
              bundle.string(), origin, summary.ok, vtr::unity::BuildTargetName(summary.sourcePlatform),
              summary.retargeted, summary.meshes, summary.meshesPatched, summary.meshesAlreadyReadable,
              summary.meshesWithoutTypeTree, summary.texturesPatched, summary.error);
-    OnMain([this, map, bundle, origin, wantTrails, sha = sha.value_or(""), copy, summary]() {
+    Log.info("Copy memory: needed {} MB, available {} MB", summary.memoryNeeded >> 20, summary.memoryAvailable >> 20);
+    OnMain([this, map, bundle, origin, wantTrails, sha = sha.value_or(""), copy, summary, mayNeedRetarget]() {
       // 2. Read the prefab on the main thread (Unity API).
       SetProgress(Phase::Extracting, 0.33f, "Reading saber prefab");
-      OnMain([this, map, bundle, origin, wantTrails, sha, copy, summary]() {
-        vtr::SaberSource source =
-            ExtractSaberSource({map, bundle, summary.ok ? copy : fs::path(), origin, sha, wantTrails});
+      OnMain([this, map, bundle, origin, wantTrails, sha, copy, summary, mayNeedRetarget]() {
+        vtr::SaberSource source;
+        if (!summary.ok && mayNeedRetarget) {
+          // A PC (or unknown) bundle is only loadable through the retargeted copy.
+          source.mapFolderName = map.folderName;
+          source.songName = map.songName;
+          source.bundleFile = bundle.filename().string();
+          source.bundleOrigin = origin;
+          source.extraction.Error("extract.copy_failed", map.folderName,
+                                  "This map only has a PC bundle and VTR could not prepare its Quest copy: " +
+                                      summary.error);
+        } else {
+          source = ExtractSaberSource({map, bundle, summary.ok ? copy : fs::path(), origin, sha, wantTrails});
+        }
         std::error_code ec;
         fs::remove(copy, ec);  // only needed while the prefab is read
         if (summary.ok && summary.retargeted > 0)
@@ -295,7 +317,12 @@ void Controller::StartConvert() {
           source.extraction.Property("bundle", bundle.filename().string(), vtr::PropertyStatus::Converted,
                                      std::string("read from the ") + origin + " (built for " +
                                          vtr::unity::BuildTargetName(summary.sourcePlatform) + ")");
-        if (!summary.ok)
+        if (!summary.ok && summary.error.find("free memory") != std::string::npos)
+          source.extraction.Warn("extract.memory", map.folderName,
+                                 "Not enough free memory to prepare this bundle (" + summary.error +
+                                     "). Restart the game and convert before playing anything, or convert a map with a "
+                                     "smaller bundle.");
+        else if (!summary.ok)
           source.extraction.Warn("extract.readable_copy", map.folderName,
                                  "Could not prepare a readable copy of the bundle (" + summary.error +
                                      "); meshes that are not Read/Write enabled cannot be converted");
@@ -310,6 +337,7 @@ void Controller::StartConvert() {
           vtr::ConvertOptions options;
           options.vtrVersion = Version();
           options.convertTrails = wantTrails;
+          options.trailTextures = Config::Get().trailTextures;
           vtr::ConversionResult r;
           try {
             r = vtr::Convert(map, source, options);

@@ -11,6 +11,8 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -37,12 +39,20 @@ struct BundleSummary {
   // serialized files VTR retargeted to Android so Unity on Quest loads it.
   int32_t sourcePlatform = -1;
   size_t retargeted = 0;
+  uint64_t memoryNeeded = 0, memoryAvailable = 0;  // bytes; available 0 = unknown
 };
 
 struct CopyOptions {
   bool markReadable = true;       // set Mesh/Texture2D m_IsReadable
   bool retargetToAndroid = true;  // PC bundles: set m_TargetPlatform to Android
+  // Refuse (with an error) when the copy would need more than half of this.
+  // nullopt: read MemAvailable from /proc/meminfo.
+  std::optional<uint64_t> availableMemory;
+  std::function<void(float)> progress;  // 0..1, from the copying thread
 };
+
+// MemAvailable from /proc/meminfo, nullopt where unavailable.
+std::optional<uint64_t> AvailableMemoryBytes();
 
 // Decompresses a UnityFS bundle (none/LZMA/LZ4/LZ4HC) into memory.
 struct Archive {

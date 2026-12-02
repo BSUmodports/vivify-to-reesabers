@@ -205,7 +205,8 @@ std::string AddTexture(Package& pkg, std::string const& name, std::string const&
   return id;
 }
 
-TrailConversion ConvertTrail(TrailSource const& trail, Report& report, std::string const& subject, Package* pkg) {
+TrailConversion ConvertTrail(TrailSource const& trail, Report& report, std::string const& subject, Package* pkg,
+                             bool useTexture) {
   auto const& a = trail.assignment;
   char const* feature = "trail";
 
@@ -277,9 +278,19 @@ TrailConversion ConvertTrail(TrailSource const& trail, Report& report, std::stri
                         (fromBlend ? " (from _SrcBlend/_DstBlend)" : " (from the shader name)") +
                         "; custom trail shader math is not reproduced");
     // Texture: _MainTex slot (0.1.0 sources) or the legacy main-texture fields.
-    TextureSlot main{"_MainTex", tm.mainTextureName, tm.mainTexturePng, tm.mainTextureDownscaled};
-    if (auto const* slot = tm.Texture("_MainTex"); slot != nullptr && !slot->name.empty()) main = *slot;
-    if (!main.name.empty()) {
+    TextureSlot main{"_MainTex", tm.mainTextureName, tm.mainTexturePng, tm.mainTextureDownscaled, 1, 1, 0, 0, ""};
+    if (auto const* slot = tm.Texture("_MainTex"); slot != nullptr && !slot->name.empty()) {
+      main = *slot;
+    } else {
+      for (auto const& t : tm.textures)  // the slot the main texture came from (custom property names)
+        if (!t.name.empty() && t.name == tm.mainTextureName) main = t;
+    }
+    if (!main.name.empty() && !useTexture) {
+      report.Property(feature, "trail texture", PropertyStatus::Skipped,
+                      "'" + main.name + "' left out: trail textures are turned off in Config");
+    } else if (!main.name.empty() && main.png.empty() && !main.note.empty()) {
+      report.Property(feature, "trail texture", PropertyStatus::Skipped, "'" + main.name + "' left out: " + main.note);
+    } else if (!main.name.empty()) {
       if (pkg != nullptr && !main.png.empty()) {
         textureId = AddTexture(*pkg, main.name, main.png);
         tiling[0] = main.scaleX;
@@ -288,7 +299,8 @@ TrailConversion ConvertTrail(TrailSource const& trail, Report& report, std::stri
         tiling[3] = main.offsetY;
         report.Property(feature, "trail texture", PropertyStatus::Approximated,
                         "'" + main.name + "' embedded as " + textureId +
-                            (main.downscaled ? " (downscaled to 1024 px)" : ""));
+                            (main.downscaled ? " (downscaled to 1024 px)" : "") +
+                            (main.note.empty() ? "" : "; " + main.note));
       } else {
         report.Property(feature, "trail texture", PropertyStatus::Unsupported,
                         "'" + main.name + "' could not be read from the bundle");
@@ -341,7 +353,17 @@ TrailConversion ConvertTrail(TrailSource const& trail, Report& report, std::stri
   mask.Set("driversSampleMode", 0);
   mask.Set("viewingAngleMappings", MappingBlock());
   mask.Set("surfaceAngleMappings", MappingBlock());
-  mask.Set("drivers", json::Value::MakeArray());
+  // Four unused driver slots, as in every real ReeSabers trail export.
+  json::Value drivers = json::Value::MakeArray();
+  for (int i = 0; i < 4; i++) {
+    json::Value d = json::Value::MakeObject();
+    d.Set("valueType", 0);
+    d.Set("increaseResistance", 0.0);
+    d.Set("decreaseResistance", 0.0);
+    d.Set("mappings", MappingBlock());
+    drivers.Push(std::move(d));
+  }
+  mask.Set("drivers", std::move(drivers));
   mat.Set("maskSettings", std::move(mask));
   cfg.Set("MaterialSettings", std::move(mat));
   AddTail(cfg, "Trail (Vivify)");

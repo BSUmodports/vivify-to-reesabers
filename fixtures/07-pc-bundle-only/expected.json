@@ -4,7 +4,7 @@
   "packages": [
     {
       "file": "VTR_PC_Only.reesaber",
-      "presetSha256": "47c7c8198b007b2f30142c24e544429eb09399cd43465119f43d6baac0fff624",
+      "presetSha256": "0e4b0ddc8bfdf603b9315588c94d330013418790cb62b1a553c7d13156913e6d",
       "geometry": [
         {
           "name": "geometry/saber-0.glb",
