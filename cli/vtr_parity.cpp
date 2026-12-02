@@ -223,7 +223,23 @@ int Extract(std::string const& folder, std::string const& out) {
     std::cout << "\n";
   }
   std::cout << "status " << vtr::ToString(r.status) << " packages " << r.packages.size() << "\n";
-  return r.packages.empty() ? 1 : 0;
+  int rc = r.packages.empty() ? 1 : 0;
+  if (map.HasCustomNotes()) {
+    auto notes = vtr::ExtractNotesFromBundle(map, best->path, vtr::index::ToString(best->origin), "", eo);
+    auto n = vtr::ConvertNotes(map, notes, co);
+    for (auto const& p : n.packages) vtr::paths::WriteFileAtomic(std::filesystem::path(out) / p.fileName, p.bytes, error);
+    for (auto const& part : notes.parts)
+      std::cout << "note " << vtr::index::ToString(part.assignment.kind) << " " << part.assignment.asset
+                << " found=" << part.prefab.prefabFound << " parts=" << part.prefab.parts.size() << "\n";
+    for (auto const* rep : {&n.report}) {
+      for (auto const& d : rep->diagnostics) std::cout << "notes-diag " << d.code << " [" << d.subject << "] " << d.message << "\n";
+      for (auto const& p : rep->properties)
+        if (p.feature == "notes") std::cout << "notes-prop " << p.property << " " << static_cast<int>(p.status) << " " << p.detail << "\n";
+    }
+    std::cout << "notes-status " << vtr::ToString(n.status) << " packages " << n.packages.size() << "\n";
+    if (rc != 0 && !n.packages.empty()) rc = 0;
+  }
+  return rc;
 }
 
 int main(int argc, char** argv) {

@@ -33,4 +33,11 @@ SaberSource ExtractFromBundle(index::MapEntry const& map, std::filesystem::path 
                               std::string const& bundleOrigin, std::string const& bundleSha256,
                               BundleExtractOptions const& options = {});
 
+// VTR 0.2.0: reads the map's note, chain and bomb prefabs (the earliest
+// assignment of each kind). Separate from the saber read, so a failure here
+// never affects saber conversion.
+NotesSource ExtractNotesFromBundle(index::MapEntry const& map, std::filesystem::path const& bundle,
+                                   std::string const& bundleOrigin, std::string const& bundleSha256,
+                                   BundleExtractOptions const& options = {});
+
 }  // namespace vtr

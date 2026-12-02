@@ -546,7 +546,8 @@ void ApplyLoopDriver(json::Value& module, animation::Loop const& loop) {
   drivers->MutArray()[0] = std::move(d);
 }
 
-Package NewPackage(std::string const& presetName, std::string const& fileStem, std::string const& description) {
+Package NewPackage(std::string const& presetName, std::string const& fileStem, std::string const& description,
+                   int rootType) {
   Package p;
   p.presetName = presetName;
   p.fileName = paths::Slug(fileStem, 64, "vtr-saber") + kPackageExtension;
@@ -554,12 +555,12 @@ Package NewPackage(std::string const& presetName, std::string const& fileStem, s
   preset.Set("ModVersion", kPresetModVersion);
   preset.Set("Version", 2);
   json::Value root = json::Value::MakeObject();
-  root.Set("Type", kRootSaber);
+  root.Set("Type", rootType);
   root.Set("Description", description);
   preset.Set("RootSettings", std::move(root));
   preset.Set("LocalTransform", Transform());
   json::Value saberRoot = json::Value::MakeObject();
-  saberRoot.Set("Type", kRootSaber);
+  saberRoot.Set("Type", rootType);
   saberRoot.Set("Modules", json::Value::MakeArray());
   preset.Set("Roots", json::Value(json::Array{std::move(saberRoot)}));
   p.preset = std::move(preset);
@@ -570,6 +571,19 @@ void AddModule(Package& pkg, json::Value module) {
   auto* roots = pkg.preset.FindMut("Roots");
   auto& root = roots->MutArray().front();
   root.FindMut("Modules")->Push(std::move(module));
+}
+
+void AddModule(Package& pkg, int rootType, json::Value module) {
+  auto* roots = pkg.preset.FindMut("Roots");
+  for (auto& root : roots->MutArray())
+    if (static_cast<int>(root.GetNumber("Type").value_or(-1)) == rootType) {
+      root.FindMut("Modules")->Push(std::move(module));
+      return;
+    }
+  json::Value root = json::Value::MakeObject();
+  root.Set("Type", rootType);
+  root.Set("Modules", json::Value(json::Array{std::move(module)}));
+  roots->Push(std::move(root));
 }
 
 void Package::Finish() {
@@ -604,10 +618,17 @@ ValidationResult Validate(std::string const& packageBytes) {
     return r;
   }
   auto const* rootSettings = preset.Find("RootSettings");
-  if (rootSettings == nullptr || rootSettings->GetNumber("Type").value_or(-1) != kRootSaber) {
-    r.error = "preset root type is not Saber (0)";
+  int const presetType = rootSettings ? static_cast<int>(rootSettings->GetNumber("Type").value_or(-1)) : -1;
+  if (presetType != kRootSaber && presetType != kRootNotes && presetType != kRootBomb) {
+    r.error = "preset root type is not Saber (0), Notes (7) or Bomb (12)";
     return r;
   }
+  auto partAllowed = [presetType](int t) {
+    if (presetType == kRootNotes)
+      return t == kRootNotes || t == kRootNoteArrow || t == kRootNoteDot || t == kRootChainHead ||
+             t == kRootChainLink || t == kRootChainTail;
+    return t == presetType;
+  };
   auto const* roots = preset.Find("Roots");
   if (roots == nullptr || !roots->IsArray() || roots->AsArray().empty()) {
     r.error = "preset has no Roots";
@@ -615,6 +636,11 @@ ValidationResult Validate(std::string const& packageBytes) {
   }
   std::set<std::string> referenced;
   for (auto const& root : roots->AsArray()) {
+    if (!partAllowed(static_cast<int>(root.GetNumber("Type").value_or(-1)))) {
+      r.error = "root type " + std::to_string(static_cast<int>(root.GetNumber("Type").value_or(-1))) +
+                " does not belong in this preset";
+      return r;
+    }
     std::vector<std::string> textureIds;
     if (auto const* mods = root.Find("Modules")) CollectTextureIds(*mods, textureIds);
     for (auto const& id : textureIds) {

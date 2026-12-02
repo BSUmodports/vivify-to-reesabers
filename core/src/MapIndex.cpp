@@ -215,6 +215,73 @@ void CollectSaberAssignments(json::Value const& difficulty, std::string const& f
   }
 }
 
+char const* ToString(NoteKind kind) {
+  switch (kind) {
+    case NoteKind::Arrow: return "arrow note";
+    case NoteKind::Dot: return "dot note";
+    case NoteKind::ChainHead: return "chain head";
+    case NoteKind::ChainLink: return "chain link";
+    case NoteKind::Bomb: return "bomb";
+  }
+  return "note";
+}
+
+void CollectNoteAssignments(json::Value const& difficulty, std::string const& file, std::vector<NoteAssignment>& out,
+                            size_t maxNotes) {
+  json::Value const* custom = Member(difficulty, "customData");
+  if (custom == nullptr || !custom->IsObject()) return;
+  json::Value const* events = Member(*custom, "customEvents");
+  if (events == nullptr || !events->IsArray()) return;
+  for (auto const& ev : events->AsArray()) {
+    if (!ev.IsObject()) continue;
+    std::optional<std::string> type = ev.GetString("t");
+    if (!type) type = MemberString(ev, "type");
+    if (!type || Lower(*type) != "assignobjectprefab") continue;
+    json::Value const* data = ev.Find("d");
+    if (data == nullptr) data = Member(ev, "data");
+    if (data == nullptr || !data->IsObject()) continue;
+    double beat = 0;
+    if (auto b = ev.GetNumber("b")) beat = *b;
+    else if (auto t = MemberFloat(ev, "time")) beat = *t;
+    else if (auto bb = ev.GetNumber("beat")) beat = *bb;
+    struct Key {
+      char const* object;
+      char const* field;
+      NoteKind kind;
+    };
+    static Key const kKeys[] = {{"colorNotes", "asset", NoteKind::Arrow},
+                                {"colorNotes", "anyDirectionAsset", NoteKind::Dot},
+                                {"burstSliders", "asset", NoteKind::ChainHead},
+                                {"burstSliderElements", "asset", NoteKind::ChainLink},
+                                {"bombNotes", "asset", NoteKind::Bomb}};
+    for (auto const& k : kKeys) {
+      json::Value const* obj = Member(*data, k.object);
+      if (obj == nullptr || !obj->IsObject()) continue;
+      auto asset = MemberString(*obj, k.field);
+      if (!asset || asset->empty()) continue;
+      if (out.size() >= maxNotes) return;
+      NoteAssignment a;
+      a.kind = k.kind;
+      a.asset = *asset;
+      a.debrisAsset = MemberString(*obj, "debrisAsset").value_or("");
+      if (auto t = MemberString(*obj, "track")) a.track = *t;
+      a.beat = beat;
+      a.difficultyFile = file;
+      out.push_back(std::move(a));
+    }
+  }
+}
+
+bool MapEntry::HasCustomNotes() const { return !notes.empty(); }
+
+std::optional<NoteAssignment> MapEntry::PrimaryNote(NoteKind kind) const {
+  for (auto const& n : notes)
+    if (n.kind == kind && n.track.empty()) return n;
+  for (auto const& n : notes)
+    if (n.kind == kind) return n;
+  return std::nullopt;
+}
+
 std::optional<SaberAssignment> MapEntry::PrimaryFor(Hand hand) const {
   for (auto const& s : sabers)
     if (s.hand == hand && !s.asset.empty()) return s;
@@ -456,14 +523,17 @@ MapEntry IndexMapFolder(fs::path const& folder, Options const& options) {
     auto diff = LoadJson(*path, options.limits.maxDifficultyBytes, entry.report, subject);
     if (!diff) continue;
     CollectSaberAssignments(*diff, file, entry.sabers, entry.report, options.limits.maxSabersPerMap);
+    CollectNoteAssignments(*diff, file, entry.notes);
   }
+  std::stable_sort(entry.notes.begin(), entry.notes.end(),
+                   [](NoteAssignment const& a, NoteAssignment const& b) { return a.beat < b.beat; });
   std::stable_sort(entry.sabers.begin(), entry.sabers.end(),
                    [](SaberAssignment const& a, SaberAssignment const& b) { return a.beat < b.beat; });
 
   bool hasModel = std::any_of(entry.sabers.begin(), entry.sabers.end(), [](auto const& s) { return !s.asset.empty(); });
   bool hasTrail = std::any_of(entry.sabers.begin(), entry.sabers.end(), [](auto const& s) { return s.trail.has_value(); });
-  if (!hasModel && !hasTrail) {
-    entry.ineligibleReason = "No custom saber";
+  if (!hasModel && !hasTrail && entry.notes.empty()) {
+    entry.ineligibleReason = "No custom saber or notes";
   } else if (!entry.bundles.Best()) {
     entry.ineligibleReason = "No asset bundle found";
   } else {
@@ -541,6 +611,18 @@ json::Value MapEntry::ToCacheJson() const {
     ss.Push(std::move(so));
   }
   o.Set("sabers", std::move(ss));
+  json::Value ns = json::Value::MakeArray();
+  for (auto const& n : notes) {
+    json::Value no = json::Value::MakeObject();
+    no.Set("kind", static_cast<int>(n.kind));
+    no.Set("asset", n.asset);
+    no.Set("debrisAsset", n.debrisAsset);
+    no.Set("track", n.track);
+    no.Set("beat", n.beat);
+    no.Set("difficultyFile", n.difficultyFile);
+    ns.Push(std::move(no));
+  }
+  o.Set("notes", std::move(ns));
   json::Value cs = json::Value::MakeArray();
   for (auto const& c : colorSchemes) {
     json::Value co = json::Value::MakeObject();
@@ -596,6 +678,18 @@ std::optional<MapEntry> MapEntry::FromCacheJson(json::Value const& v) {
         a.trail = std::move(ta);
       }
       e.sabers.push_back(std::move(a));
+    }
+  if (auto const* ns = v.Find("notes"))
+    for (auto const& no : ns->AsArray()) {
+      NoteAssignment n;
+      int k = static_cast<int>(no.GetNumber("kind").value_or(0));
+      n.kind = static_cast<NoteKind>(std::clamp(k, 0, 4));
+      n.asset = no.GetString("asset").value_or("");
+      n.debrisAsset = no.GetString("debrisAsset").value_or("");
+      n.track = no.GetString("track").value_or("");
+      n.beat = no.GetNumber("beat").value_or(0);
+      n.difficultyFile = no.GetString("difficultyFile").value_or("");
+      e.notes.push_back(std::move(n));
     }
   if (auto const* cs = v.Find("colorSchemes"))
     for (auto const& co : cs->AsArray()) {
@@ -658,7 +752,8 @@ IndexResult IndexAll(Options const& options) {
 
   // Previous results by folder path.
   std::map<std::string, json::Value const*> previous;
-  if (options.cache != nullptr)
+  // Caches from before 0.2.0 have no note assignments: read everything again.
+  if (options.cache != nullptr && options.cache->GetString("format").value_or("") == "vtr-index-cache/2")
     if (auto const* list = options.cache->Find("folders"))
       for (auto const& f : list->AsArray())
         if (auto p = f.GetString("path")) previous[*p] = &f;
@@ -693,7 +788,7 @@ IndexResult IndexAll(Options const& options) {
     if (options.progress) options.progress(++done, folders.size());
   }
   result.cache = json::Value::MakeObject();
-  result.cache.Set("format", "vtr-index-cache/1");
+  result.cache.Set("format", "vtr-index-cache/2");
   result.cache.Set("folders", std::move(cacheFolders));
   std::stable_sort(result.maps.begin(), result.maps.end(), [](MapEntry const& a, MapEntry const& b) {
     if (a.eligible != b.eligible) return a.eligible;

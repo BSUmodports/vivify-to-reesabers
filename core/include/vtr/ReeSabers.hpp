@@ -35,6 +35,16 @@ inline constexpr char const* kModuleCustomModel = "reezonate.custom-model";
 inline constexpr char const* kModuleSimpleTrail = "reezonate.simple-trail";
 inline constexpr char const* kModuleGroup = "reezonate.empty";
 inline constexpr int kRootSaber = 0;
+// ReeSabers 0.4 note and bomb presets (RootSettings.Type 7 / 12). A notes
+// preset has one root per note part. Source: ReeSaber Studio (community tool),
+// not an official ReeSabers document.
+inline constexpr int kRootNotes = 7;  // also the note body part
+inline constexpr int kRootNoteArrow = 8;
+inline constexpr int kRootNoteDot = 9;
+inline constexpr int kRootChainHead = 10;
+inline constexpr int kRootChainLink = 11;
+inline constexpr int kRootBomb = 12;
+inline constexpr int kRootChainTail = 13;
 
 json::Value Transform(index::Vec3 position = {}, index::Vec3 rotationEuler = {}, index::Vec3 scale = {1, 1, 1});
 
@@ -84,8 +94,11 @@ void ApplyLoopDriver(json::Value& module, animation::Loop const& loop);
 // Sets a model module's UV scroll (units per second).
 void ApplyUvScroll(json::Value& module, float u, float v);
 
-Package NewPackage(std::string const& presetName, std::string const& fileStem, std::string const& description);
+Package NewPackage(std::string const& presetName, std::string const& fileStem, std::string const& description,
+                   int rootType = kRootSaber);
 void AddModule(Package& pkg, json::Value module);
+// Adds to the root of `rootType`, creating that root (note parts) if needed.
+void AddModule(Package& pkg, int rootType, json::Value module);
 
 struct ValidationResult {
   bool ok = false;

@@ -484,6 +484,118 @@ ConversionResult Convert(index::MapEntry const& map, SaberSource const& source, 
   return result;
 }
 
+namespace {
+// Note parts follow the note's colour (ReeSabers colour source 2), where a
+// saber part follows the saber's (1): Vivify-Quest tints note prefabs' _Color
+// with the note colour.
+void UseNoteColour(json::Value& module) {
+  if (auto* cfg = module.FindMut("Config"))
+    if (auto* co = cfg->FindMut("ColorOverride"))
+      if (co->GetNumber("colorSource").value_or(0) == 1) co->Set("colorSource", 2);
+  if (auto* kids = module.FindMut("Children"))
+    for (auto& k : kids->MutArray()) UseNoteColour(k);
+}
+}  // namespace
+
+ConversionResult ConvertNotes(index::MapEntry const& map, NotesSource const& source, ConvertOptions const& options) {
+  ConversionResult result;
+  result.report.Append(source.extraction);
+  if (source.parts.empty()) {
+    result.report.Error("notes.nothing", map.folderName, "The map assigns no note, chain or bomb prefab VTR can convert");
+    result.status = ConversionStatus::Failed;
+    return result;
+  }
+  std::string const song = map.songName.empty() ? map.folderName : map.songName;
+  std::string const description = "Notes converted by VTR " + options.vtrVersion + " from the Vivify map '" + song +
+                                  "' (" + map.folderName + "). Source map files were not modified.";
+  auto notes = reesabers::NewPackage("VTR - " + song + " (Notes)", "VTR " + song + " Notes", description,
+                                     reesabers::kRootNotes);
+  auto bomb = reesabers::NewPackage("VTR - " + song + " (Bomb)", "VTR " + song + " Bomb", description,
+                                    reesabers::kRootBomb);
+  bool usedNotes = false, usedBomb = false, lost = false;
+  size_t tris = 0, verts = 0;
+  bool const haveDot = source.Part(index::NoteKind::Dot) != nullptr;
+  struct Target {
+    index::NoteKind kind;
+    std::vector<int> roots;
+    char const* label;
+    char const* parts;
+  };
+  std::vector<Target> const targets = {
+      // Without its own dot prefab, Vivify shows the arrow prefab on dot notes too.
+      {index::NoteKind::Arrow,
+       haveDot ? std::vector<int>{reesabers::kRootNoteArrow}
+               : std::vector<int>{reesabers::kRootNoteArrow, reesabers::kRootNoteDot},
+       "arrow", haveDot ? "Arrow" : "Arrow and Dot"},
+      {index::NoteKind::Dot, {reesabers::kRootNoteDot}, "dot", "Dot"},
+      {index::NoteKind::ChainHead, {reesabers::kRootChainHead}, "chainhead", "Chain head"},
+      {index::NoteKind::ChainLink, {reesabers::kRootChainLink, reesabers::kRootChainTail}, "chainlink",
+       "Chain link and Chain tail"},
+      {index::NoteKind::Bomb, {reesabers::kRootBomb}, "bomb", "Bomb"},
+  };
+  ConvertOptions partOptions = options;
+  partOptions.convertTrails = false;
+  for (auto const& t : targets) {
+    auto const* part = source.Part(t.kind);
+    if (part == nullptr) continue;
+    auto out = BuildHand(t.label, t.label, t.label, description, &part->prefab, nullptr, partOptions, result.report);
+    lost |= out.lostContent;
+    if (!out.package) continue;
+    auto& dst = t.kind == index::NoteKind::Bomb ? bomb : notes;
+    auto const& mods = out.package->preset.Find("Roots")->AsArray().front().Find("Modules")->AsArray();
+    for (int root : t.roots)
+      for (auto const& m : mods) {
+        json::Value copy = m;
+        UseNoteColour(copy);
+        reesabers::AddModule(dst, root, std::move(copy));
+      }
+    auto merge = [](std::vector<zip::Entry>& into, std::vector<zip::Entry> const& from) {
+      for (auto const& e : from)
+        if (std::none_of(into.begin(), into.end(), [&](zip::Entry const& x) { return x.name == e.name; })) into.push_back(e);
+    };
+    merge(dst.geometry, out.package->geometry);
+    merge(dst.textures, out.package->textures);
+    (t.kind == index::NoteKind::Bomb ? usedBomb : usedNotes) = true;
+    tris += out.triangles;
+    verts += out.vertices;
+    result.report.Property("notes", index::ToString(t.kind), PropertyStatus::Converted,
+                           "'" + part->assignment.asset + "' -> ReeSabers " + t.parts + " part (" +
+                               std::to_string(out.triangles) + " triangles, coloured with the note colour where "
+                               "Vivify tints it)");
+  }
+  if (usedNotes) {
+    result.report.Property("notes", "size", PropertyStatus::Approximated,
+                           "kept at the map's size, in the note's own space as Vivify places it; not yet compared "
+                           "with ReeSabers' note size in game");
+    if (source.Part(index::NoteKind::Arrow) == nullptr && haveDot)
+      result.report.Warn("notes.no_arrow", map.folderName,
+                         "The map only restyles dot notes; arrow notes keep ReeSabers' default look");
+  }
+  for (auto* pkg : {&notes, &bomb}) {
+    if (pkg == &notes ? !usedNotes : !usedBomb) continue;
+    pkg->Finish();
+    auto validation = reesabers::Validate(pkg->bytes);
+    if (!validation.ok) {
+      result.report.Error("package.invalid", pkg->fileName,
+                          "Generated preset failed validation and was discarded: " + validation.error);
+      lost = true;
+      continue;
+    }
+    result.validations.push_back(validation);
+    result.packages.push_back(std::move(*pkg));
+  }
+  if (result.packages.empty()) {
+    result.status = ConversionStatus::Failed;
+    if (!result.report.HasErrors())
+      result.report.Error("notes.empty", map.folderName, "None of the map's note prefabs could be converted");
+  } else {
+    result.status = lost ? ConversionStatus::PartialSuccess : ConversionStatus::Success;
+    result.metrics.triangles = tris;
+    result.metrics.vertices = verts;
+  }
+  return result;
+}
+
 json::Value ConversionResult::ToParityJson() const {
   json::Value o = json::Value::MakeObject();
   o.Set("format", "vtr-parity/1");

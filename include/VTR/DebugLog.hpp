@@ -25,5 +25,7 @@ void Line(std::string_view category, std::string const& text);
 
 // Writes the conversion folder described above (when enabled).
 void Conversion(vtr::index::MapEntry const& map, vtr::SaberSource const& source, vtr::ConversionResult const& result);
+// The same for a note conversion (0.2.0).
+void Notes(vtr::index::MapEntry const& map, vtr::NotesSource const& source, vtr::ConversionResult const& result);
 
 }  // namespace VTR::DebugLog

@@ -54,6 +54,27 @@ struct SaberAssignment {
   std::string difficultyFile;
 };
 
+// VTR 0.2.0: what a Vivify AssignObjectPrefab assigns to notes. Vivify
+// replaces the whole note with the prefab: `asset` for notes with a cut
+// direction, `anyDirectionAsset` for dot notes, and the chain and bomb keys.
+enum class NoteKind {
+  Arrow,      // colorNotes.asset
+  Dot,        // colorNotes.anyDirectionAsset
+  ChainHead,  // burstSliders.asset
+  ChainLink,  // burstSliderElements.asset
+  Bomb,       // bombNotes.asset
+};
+char const* ToString(NoteKind kind);
+
+struct NoteAssignment {
+  NoteKind kind = NoteKind::Arrow;
+  std::string asset;        // prefab asset path inside the bundle
+  std::string debrisAsset;  // cut debris prefab ("" = none); ReeSabers has no debris part
+  std::string track;        // Vivify applies the prefab to notes on this track ("" = all notes)
+  double beat = 0.0;
+  std::string difficultyFile;
+};
+
 // Where a bundle VTR can read came from, best first.
 enum class BundleOrigin {
   Android,          // Quest bundle in the song folder (shipped, or written by the Vivify Quest converter)
@@ -102,6 +123,7 @@ struct MapEntry {
   bool isVivifyMap = false;
   BundleInfo bundles;
   std::vector<SaberAssignment> sabers;  // in beat order, all difficulties
+  std::vector<NoteAssignment> notes;    // 0.2.0: in beat order, all difficulties
   std::vector<ColorScheme> colorSchemes;
   std::string coverFile;  // Info.dat cover image, relative to the folder ("" = none)
   bool eligible = false;
@@ -114,6 +136,10 @@ struct MapEntry {
   json::Value ToJson() const;
   // True when the map assigns a custom saber model or trail.
   bool HasCustomSaber() const;
+  // 0.2.0: true when the map assigns note or bomb prefabs.
+  bool HasCustomNotes() const;
+  // Earliest assignment of `kind` (preferring one without a track), or nullopt.
+  std::optional<NoteAssignment> PrimaryNote(NoteKind kind) const;
   // Full round-trippable form for the on-device index cache.
   json::Value ToCacheJson() const;
   static std::optional<MapEntry> FromCacheJson(json::Value const& v);
@@ -157,6 +183,9 @@ IndexResult IndexAll(Options const& options);
 
 // Parses the custom events of one difficulty JSON document (v2, v3 or v4
 // layout) and appends the saber assignments found. Exposed for tests.
+// 0.2.0: note, chain and bomb prefab assignments.
+void CollectNoteAssignments(json::Value const& difficulty, std::string const& file, std::vector<NoteAssignment>& out,
+                            size_t maxNotes = 512);
 void CollectSaberAssignments(json::Value const& difficulty, std::string const& file, std::vector<SaberAssignment>& out,
                              Report& report, size_t maxSabers);
 

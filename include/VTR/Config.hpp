@@ -12,6 +12,7 @@ struct Config {
   // to follow, so this is VTR's clearly labelled fallback toggle.
   MeshCountMode meshCountMode = MeshCountMode::Triangles;
   bool convertTrails = true;
+  bool convertNotes = true;  // 0.2.0: map note/chain/bomb prefabs -> ReeSabers Note/Bomb presets
   bool trailTextures = true;  // embed the map's trail texture (off: plain trail)
   bool checkForUpdates = true;
   // Install new nightly builds automatically (next launch). Defaults to on in

@@ -257,6 +257,14 @@ void LeftViewController::DidActivate(bool firstActivation, bool, bool) {
                                      })),
         "Also convert the map's saber trail (VTR 0.0.2). Models convert either way.");
     BSML::Lite::AddHoverHint(
+        row(BSML::Lite::CreateToggle(parent, "Notes", config.convertNotes,
+                                     [](bool v) {
+                                       Config::Get().convertNotes = v;
+                                       Config::Get().Save();
+                                     })),
+        "Also convert the map's custom notes, chains and bombs into ReeSabers Note and Bomb presets (VTR 0.2.0, "
+        "needs ReeSabers 0.4). Sabers convert either way.");
+    BSML::Lite::AddHoverHint(
         row(BSML::Lite::CreateToggle(parent, "Trail texture", config.trailTextures,
                                      [](bool v) {
                                        Config::Get().trailTextures = v;

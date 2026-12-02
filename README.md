@@ -1,10 +1,10 @@
 # VTR — Vivify to ReeSabers
 
-A Beat Saber Quest mod that finds installed [Vivify-Quest](https://github.com/trail-b1az3r/vivify-quest) maps with custom sabers and converts their saber models (0.0.1), trails (0.0.2), and materials, colours and supported animations (0.1.0) into ReeSabers presets, on the Quest itself.
+A Beat Saber Quest mod that finds installed [Vivify-Quest](https://github.com/trail-b1az3r/vivify-quest) maps with custom sabers and converts their saber models (0.0.1), trails (0.0.2), materials, colours and supported animations (0.1.0) into ReeSabers presets, and their custom notes, chains and bombs into ReeSabers Note and Bomb presets (0.2.0), on the Quest itself.
 
 - **Game:** Beat Saber 1.40.8 only (VTR 0.0.x–0.4.x).
 - **Needs:** Vivify-Quest, ReeSabers 0.4.0 or newer.
-- **Status:** 0.1.0. Builds and passes off-device tests; in-game checks are still owed (see [docs/VERIFICATION.md](docs/VERIFICATION.md)). The ReeSabers 0.4 preset format and restartless try-on are **not yet verified** on a real install.
+- **Status:** 0.2.0. Builds and passes off-device tests; in-game checks are still owed (see [docs/VERIFICATION.md](docs/VERIFICATION.md)). The ReeSabers 0.4 preset format and restartless try-on are **not yet verified** on a real install.
 
 ## Using it
 
