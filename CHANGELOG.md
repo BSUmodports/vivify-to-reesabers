@@ -24,6 +24,16 @@
 * Fixed: switches that crash recovery had turned off (textures, meshes, animations, preview, trail texture) are turned back on once with this update, so trails use the map's texture again
 * Added: VTR finds maps by itself when you open the menu, and only reads maps that are new or changed since last time (the "Index" button is now "Rescan", which reads everything again)
 
+### 0.1.0 fixes, round 4: conversion rewritten
+
+* Fixed (needs re-testing): converting a saber with a model crashing the game. VTR no longer loads the map's bundle into the game at all. It reads the saber (objects, meshes, materials, textures and animations) straight from the bundle file, on a background thread, the way tools like AssetStudio do. Loading a PC bundle into the game on Quest was the step every crash happened in, and the "readable copy" step is gone with it
+* Fixed: trails coming out as plain default trails. On Quest the game cannot run a PC map's shaders and swaps in an error shader that reports no settings, so VTR never saw the trail's texture or colour. Reading the file gets the real values. VTR also checks whether the trail's shader uses the saber colour at all; when it does not (Get Your Wish: a white trail), the trail keeps its own colour instead of your saber colour
+* Fixed: parts using a shader with a colour in its name and no colour setting ("Unlit Black") are that colour instead of white
+* Added: parts made from Unity's built-in shapes (cube, cylinder, sphere, capsule, plane, quad) convert; they used to be skipped as "has no mesh"
+* Added: more texture formats decode: ETC/ETC2, ASTC, crunched textures and most uncompressed formats
+* Removed: the "Read meshes" switch (nothing to switch any more). Switches crash recovery turned off are turned back on once
+* Checked on real Vivify maps from BeatSaver: all 16 (of 61 downloaded) that assign a saber and ship a bundle convert, and all 117 saber parts and every embedded texture match what UnityPy reads from the same bundle
+
 ### 0.1.0 fixes, round 5: in-game test feedback, and the dev build
 
 * Fixed (needs re-testing): converted trails showing as a solid white sheet. VTR set the trail's glow to full, which blooms the whole trail white; ReeSabers' own presets keep it at 0. Trails without a texture now fade along their length like Beat Saber's
@@ -37,16 +47,6 @@
   * Dev updates in a Developer section: Check, Install (any published dev build, including unreleased ones, unless it is the one running), "Auto-install dev" and "Use nightly" options
   * An orange "DEV" look: badge on the version line, orange progress bar, "VTR Dev" menu button
   * Built by the new "Dev build" workflow on pushes to the dev and claude/... branches, published as the rolling "dev" pre-release
-
-### 0.1.0 fixes, round 4: conversion rewritten
-
-* Fixed (needs re-testing): converting a saber with a model crashing the game. VTR no longer loads the map's bundle into the game at all. It reads the saber (objects, meshes, materials, textures and animations) straight from the bundle file, on a background thread, the way tools like AssetStudio do. Loading a PC bundle into the game on Quest was the step every crash happened in, and the "readable copy" step is gone with it
-* Fixed: trails coming out as plain default trails. On Quest the game cannot run a PC map's shaders and swaps in an error shader that reports no settings, so VTR never saw the trail's texture or colour. Reading the file gets the real values. VTR also checks whether the trail's shader uses the saber colour at all; when it does not (Get Your Wish: a white trail), the trail keeps its own colour instead of your saber colour
-* Fixed: parts using a shader with a colour in its name and no colour setting ("Unlit Black") are that colour instead of white
-* Added: parts made from Unity's built-in shapes (cube, cylinder, sphere, capsule, plane, quad) convert; they used to be skipped as "has no mesh"
-* Added: more texture formats decode: ETC/ETC2, ASTC, crunched textures and most uncompressed formats
-* Removed: the "Read meshes" switch (nothing to switch any more). Switches crash recovery turned off are turned back on once
-* Checked on real Vivify maps from BeatSaver: all 16 (of 61 downloaded) that assign a saber and ship a bundle convert, and all 117 saber parts and every embedded texture match what UnityPy reads from the same bundle
 
 ### Nightly auto-updater
 
