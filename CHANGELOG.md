@@ -4,7 +4,7 @@
 
 ---
 
-## v0.1.0 - unreleased
+## v0.1.0 - unreleased (authored by Blazer)
 
 * Added: shader/material conversion. Metallic, smoothness, transparency, culling, normal maps, glow (emission) maps, metallic maps and texture tiling carry over. Custom shader effects are approximated and listed
 * Added: saber colours. Parts Vivify tints with the saber colour follow your saber colours; parts with their own colour keep it. The map's colour schemes are saved for the export modes coming in 0.4.0
@@ -15,7 +15,7 @@
 * Added: PC textures (BC/DXT compressed) are decoded so they still show up
 * Added: the map list says which bundle each map will be converted from
 
-## Unreleased (0.0.2 fixes)
+## Unreleased (0.0.2 fixes) (Authored by Blazer)
 
 * Fixed: every map converted as trail only. Map meshes are now read from a temporary readable copy of the bundle
 * Fixed: trails came out flat white. Saber and trail textures are now embedded in the preset
@@ -23,12 +23,12 @@
 * Added: if a conversion ever crashes, VTR says which step on the next launch and turns that step off in Config (Read unreadable meshes / Read textures / Show 3D preview)
 * Added: VTR sets the custom-types 1.40.8 crash workaround itself, like Vivify does (may help startup crashes; not confirmed)
 
-## v0.0.2 - 12/1/26 8:02 AM
+## v0.0.2 - 12/1/26 (Authored by Fenzo)
 
 * Added custom trail functionality *(which shouldve existed in the first place but mmk)*
 * (potentially) Fixed a bug causing saber trail textures to not appear and the saber model to not be detected *(you had ONE job)*
 
-## v0.0.1 - the middle child except theres not a third so its just forgotten. we did not build it
+## v0.0.1 - the middle child except theres not a third so its just forgotten. we did not build it (Authored by Fenzo)
 
 * Made the mod exist *(very original LMAO)*
 * Added custom saber functionality *(✨the entire point of the mod✨)*
