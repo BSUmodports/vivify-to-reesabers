@@ -42,6 +42,7 @@ void Config::Load() {
   if (auto const* p = v.Find("showPreview"); p && p->IsBool()) showPreview = p->AsBool();
   if (auto const* x = v.Find("turnSaber"); x && x->IsBool()) turnSaber = x->AsBool();
   if (auto const* x = v.Find("relayTrailTextures"); x && x->IsBool()) relayTrailTextures = x->AsBool();
+  if (auto n = v.GetNumber("trailTextureTurns")) trailTextureTurns = ((static_cast<int>(*n) % 4) + 4) % 4;
   if (auto const* x = v.Find("debugLogging"); x && x->IsBool()) debugLogging = x->AsBool();
   if (auto const* x = v.Find("devAutoInstall"); x && x->IsBool()) devAutoInstall = x->AsBool();
   if (auto const* x = v.Find("devUseNightly"); x && x->IsBool()) devUseNightly = x->AsBool();
@@ -69,6 +70,7 @@ void Config::Save() const {
   v.Set("showPreview", showPreview);
   v.Set("turnSaber", turnSaber);
   v.Set("relayTrailTextures", relayTrailTextures);
+  v.Set("trailTextureTurns", trailTextureTurns);
   v.Set("debugLogging", debugLogging);
   v.Set("devAutoInstall", devAutoInstall);
   v.Set("devUseNightly", devUseNightly);

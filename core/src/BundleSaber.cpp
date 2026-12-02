@@ -334,6 +334,11 @@ class Extractor {
         png::RelayTrailForReeSabers(rgba, ow, oh);
         *trailNote += std::string(trailNote->empty() ? "" : "; ") + "turned to ReeSabers' trail texture layout";
       }
+      if (int turns = ((opt_.trailTextureTurns % 4) + 4) % 4) {
+        png::RotateCcw(rgba, ow, oh, turns);
+        *trailNote += std::string(trailNote->empty() ? "" : "; ") + "turned " + std::to_string(turns * 90) +
+                      " degrees counter-clockwise";
+      }
       if (opacityPng != nullptr) {
         std::string grey = png::AlphaAsGrey(rgba);
         *opacityPng = png::EncodeRgba(ow, oh, reinterpret_cast<uint8_t const*>(grey.data()));

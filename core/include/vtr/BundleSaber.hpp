@@ -25,6 +25,9 @@ struct BundleExtractOptions {
   bool wantTrails = true;
   // Re-lay trail textures for ReeSabers' UV layout (png::RelayTrailForReeSabers).
   bool relayTrailTextures = true;
+  // Then this many quarter turns counter-clockwise. 1: what players found
+  // right in game with 0.2.0's textures (the saber edge was a quarter turn off).
+  int trailTextureTurns = 1;
   // Called before each step ("read mesh Saber", ...), e.g. for a crash trace.
   std::function<void(std::string const&)> step;
 };

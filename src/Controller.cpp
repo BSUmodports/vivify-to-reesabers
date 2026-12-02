@@ -301,11 +301,12 @@ void Controller::StartConvert() {
   extract.readAnimations = config.readAnimations;
   extract.wantTrails = config.convertTrails;
   extract.relayTrailTextures = config.relayTrailTextures;
+  extract.trailTextureTurns = config.trailTextureTurns;
   bool const turnSaber = config.turnSaber;
   DebugLog::Line("convert", "start '" + map.folderName + "' from " + bundle.string() + " (" + origin + "); trails " +
                                 (extract.wantTrails ? "on" : "off") + ", textures " + (extract.readTextures ? "on" : "off") +
                                 ", animations " + (extract.readAnimations ? "on" : "off") + ", trail texture " +
-                                (config.trailTextures ? "on" : "off") + ", relay " + (extract.relayTrailTextures ? "on" : "off") +
+                                (config.trailTextures ? "on" : "off") + ", relay " + (extract.relayTrailTextures ? "on" : "off") + ", turns " + std::to_string(extract.trailTextureTurns) +
                                 ", turn saber " + (turnSaber ? "on" : "off"));
   bool const trailTextures = config.trailTextures;
   Trace::Begin(map.folderName);

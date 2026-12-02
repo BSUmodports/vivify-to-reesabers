@@ -4,6 +4,13 @@
 
 ---
 
+## v0.2.1 - unreleased (0.2.0 in-game fixes)
+
+* Fixed (needs re-testing): trail textures (Get Your Wish, Aether) attached to the saber at the wrong edge. They are turned 90 degrees counter-clockwise from 0.2.0, as found in game. New Export setting "Trail texture turn" (0/90/180/270) to adjust without a new version; convert again after changing it
+* Fixed (needs re-testing): notes made of several layers coming out pure white. Layers that follow the note colour now force it in ReeSabers (an unforced note colour was ignored, leaving the white base)
+* Added: shader outlines (Get Your Wish's white note outline) are drawn as an inflated copy of the model showing its back faces, the way ReeSaber Studio builds outlines, capped at 2 % of the model's size
+* Changed: version.py reports 0.2.1
+
 ## v0.2.0 - unreleased (Vivify Notes -> Reenotes)
 
 * Added: **note conversion**. Maps that restyle their notes with Vivify (note, dot, chain and bomb prefabs) now convert into ReeSabers 0.4's own **Notes** and **Bomb** presets, next to the saber presets. "Reenotes" was confirmed to mean ReeSabers' Note/Bomb presets: no separate Reenotes mod exists

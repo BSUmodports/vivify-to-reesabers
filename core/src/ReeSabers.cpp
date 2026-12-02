@@ -458,6 +458,28 @@ TrailConversion ConvertTrail(TrailSource const& trail, Report& report, std::stri
   return {Module(kModuleSimpleTrail, 1, std::move(cfg))};
 }
 
+json::Value OutlineModule(std::string const& name, std::string const& modelId, Color color, float widthMetres,
+                          float modelSize) {
+  json::Value m = CustomModelModule(name, modelId);
+  auto* cfg = m.FindMut("Config");
+  float const cap = std::max(0.5f, modelSize * 1000.0f * 0.02f);
+  cfg->FindMut("MeshSettings")->Set("inflate", std::clamp(widthMetres * 1000.0f, 0.5f, cap));
+  auto* mat = cfg->FindMut("MaterialSettings");
+  mat->Set("color", Rgba(color.r, color.g, color.b, 0));
+  mat->Set("cullMode", 1);
+  mat->Set("depthWrite", false);
+  mat->Set("renderQueue", 2989);
+  // Keep the outline's own colour: multiply by white.
+  cfg->Set("ForceColorOverride", true);
+  auto* co = cfg->FindMut("ColorOverride");
+  co->Set("type", 0);
+  co->Set("hue", 0.0);
+  co->Set("saturation", 0.0);
+  co->Set("value", 1.0);
+  co->Set("colorSource", 0);
+  return m;
+}
+
 json::Value GroupModule(std::string const& name, index::Vec3 pivot, index::Vec3 degreesPerSec,
                         std::vector<json::Value> children) {
   json::Value cfg = json::Value::MakeObject();
