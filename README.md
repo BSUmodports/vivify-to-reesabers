@@ -1,16 +1,16 @@
 # VTR — Vivify to ReeSabers
 
-A Beat Saber Quest mod that finds installed [Vivify-Quest](https://github.com/trail-b1az3r/vivify-quest) maps with custom sabers and converts their saber models (0.0.1) and trails (0.0.2) into ReeSabers presets, on the Quest itself.
+A Beat Saber Quest mod that finds installed [Vivify-Quest](https://github.com/trail-b1az3r/vivify-quest) maps with custom sabers and converts their saber models (0.0.1), trails (0.0.2), and materials, colours and supported animations (0.1.0) into ReeSabers presets, on the Quest itself.
 
 - **Game:** Beat Saber 1.40.8 only (VTR 0.0.x–0.4.x).
 - **Needs:** Vivify-Quest, ReeSabers 0.4.0 or newer.
-- **Status:** 0.0.2. Builds and passes off-device tests; in-game checks are still owed (see [docs/VERIFICATION.md](docs/VERIFICATION.md)). The ReeSabers 0.4 preset format and restartless try-on are **not yet verified** on a real install.
+- **Status:** 0.1.0. Builds and passes off-device tests; in-game checks are still owed (see [docs/VERIFICATION.md](docs/VERIFICATION.md)). The ReeSabers 0.4 preset format and restartless try-on are **not yet verified** on a real install.
 
 ## Using it
 
 Open **VTR** from the main menu's mod buttons.
 
-1. **Index** scans your custom levels for Vivify maps and marks those with a custom saber and a Quest bundle as eligible.
+1. **Index** scans your custom levels for Vivify maps and marks those with a custom saber as eligible. Any bundle works: a Quest bundle, one made by the Vivify Quest converter, Vivify's on-device conversion, or the original PC bundle (VTR makes its own private Quest-loadable copy).
 2. Pick a map and press **Convert**. The right panel shows the converted model turning slowly, with shader count, triangle (or polygon) count and an estimated FPS impact.
 3. **Try On** installs the preset into ReeSabers' preset folder. Select it in ReeSabers. VTR never changes your active preset and never overwrites a preset it did not create.
 

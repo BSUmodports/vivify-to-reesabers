@@ -8,7 +8,8 @@
       "geometry": [],
       "textures": [],
       "modules": 1,
-      "trails": 1
+      "trails": 1,
+      "groups": 0
     }
   ],
   "metrics": {
@@ -17,12 +18,21 @@
     "vertices": null,
     "convertedShaderCount": 1,
     "sourceShaderCount": 1,
+    "materials": 0,
+    "textures": 0,
+    "animationTracks": 0,
+    "animationsConverted": 0,
     "fpsEstimate": {
       "costMs": 0.28,
       "budgetPercent": 2.5,
       "estimatedFps": 90,
       "basis": "Estimate, not a measurement: Quest 2 at 90 Hz, ~1.2M triangles per frame, 0.02 ms per draw, 0.12 ms per trail, 9 ms baseline for the rest of the map."
     }
+  },
+  "colors": {
+    "mapColorSchemes": [],
+    "materials": [],
+    "trail": "follows the saber colour"
   },
   "diagnostics": [],
   "properties": [
@@ -33,10 +43,11 @@
     "trail:trail x/y offset:approximated",
     "trail:trail shader:approximated",
     "trail:trail texture:unsupported",
-    "trail:trail color:skipped"
+    "trail:trail color:converted"
   ],
   "index": {
     "eligible": true,
-    "sabers": 2
+    "sabers": 2,
+    "bundle": "quest-bundle"
   }
 }

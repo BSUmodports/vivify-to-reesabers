@@ -57,3 +57,45 @@ The Quest mod and the CLI call the same `vtr::Convert()` on the same `vtr::Saber
 **0.0.2:** trail detection (per hand), conversion to `reezonate.simple-trail` (duration, granularity, span, x/y offset, blending), and a per-property report: converted, approximated, skipped or unsupported. Model-only conversion stays available (trail toggle; trail-less maps).
 
 Neither milestone is *done* by the roadmap's definition until the in-game checks in `docs/VERIFICATION.md` pass on a Quest with Beat Saber 1.40.8.
+
+## 6. VTR 0.1.0: shaders, animations and saber colours
+
+### Verified findings
+
+| Topic | Finding | Evidence |
+|---|---|---|
+| How Vivify colours a custom saber | Every renderer of a map saber gets the game's saber colour written to `_Color` through a MaterialPropertyBlock; the trail is built with the saber colour | vivify-quest `src/VivifyObjectPrefabs.cpp` (`ApplyColorToRenderers`, `ApplySaberReplacementColor`, `InitFromSaber`) |
+| ReeSabers model material | `MaterialSettings`: color, opacity, metallic, roughness, fresnel, env/reflection, renderQueue, `cullMode` (0 both sides, 1 back faces, 2 front faces), depthWrite, opaque; `TexturesSettings`: main, normal, glow, colour, metallic, roughness, opacity and reflection maps, `tilingLayout`, `uvScroll`, flipbook `animationLayout` | ReeSaber Studio templates and field help (community tool) |
+| ReeSabers colour | `ColorOverride.colorSource` 0 custom, 1 game saber colour, 2 note colour, 3 opposite; `type` 0 Multiply, 1 Hue override, 2 Add, 3 Replace; `ForceColorOverride` locks a layer to the override | ReeSaber Studio |
+| ReeSabers time-based motion | Groups (`reezonate.empty`) take `RotationSpeed` {x,y,z} degrees per second ("added in ReeSabers 0.4"); drivers take `valueType` 9 "Time loop" with colour/alpha/scale curves | ReeSaber Studio |
+| Map colours | v2 difficulty `_customData._colorLeft/_colorRight`; v2 `_colorSchemes[].colorScheme.saberAColor/saberBColor` with `_beatmapColorSchemeIdx`; v4 `colorSchemes[]` hex strings with `beatmapColorSchemeIdx` | Beat Saber map formats |
+| Runtime animation reading | Unity players cannot list an AnimationClip's curves, but `AnimationClip.SampleAnimation(GameObject, time)` applies them to any matching hierarchy | Unity API in bs-cordl 4008 |
+
+### What 0.1.0 does
+
+- **Materials:** every shader property is read on Quest (colours, floats, vectors, textures with tiling, render queue, keywords). `core/src/Materials.cpp` classifies the shader (lit, unlit, additive, transparent, custom) and maps metallic, smoothness → roughness, transparency (from `_SrcBlend/_DstBlend` and render queue), `_ZWrite`, `_Cull`, and the main, normal, emission (→ glow) and metallic maps with tiling. Each decision is reported. The map's shader code cannot run in ReeSabers, so a custom shader is always *approximated*.
+- **Colours:** materials with `_Color` follow the game's saber colour (colour source 1), exactly as Vivify-Quest tints them. Materials without `_Color` keep their own colour (`_BaseColor`, `_TintColor`, ...) via `ForceColorOverride` with a white Multiply over the model colour. Map colour schemes, per-material colour behaviour and fixed colours are stored in the result (`colors` in `quest.json` and `provenance.json`) for the Color/Original exports of 0.4.0.
+- **Animations:** clips on Animator and Animation components are sampled at 30 Hz on a VTR-built hierarchy of empty GameObjects (map components are never instantiated). `core/src/Animation.cpp` converts: steady single-axis spins → a group with `RotationSpeed` around the node's pivot; uniform scale loops and `_Color`-type loops → a Time-loop driver; linear texture-offset animation and shader scroll properties → `uvScroll`. Moving parts, wobbling rotation and other material values are reported *unsupported* and the rest of the saber still converts.
+
+### Assumptions to verify in-game (0.1.0)
+
+1. `RotationSpeed` is applied as degrees per second about the group's local axes (exact for single-axis spins, which is all VTR emits).
+2. A Time-loop driver's value counts seconds within one loop, so VTR sets `valueTo` to the clip length and curve times in seconds.
+3. `ColorOverride` hue/saturation/value are 0–1, and `ForceColorOverride` + Multiply by white leaves `MaterialSettings.color` visible.
+4. `tilingLayout` z/w are the texture offset.
+5. Texture ids are file names in the `.reesaber` `textures/` folder (as before).
+
+## 7. Bundle sources (added within 0.1.0)
+
+VTR now converts from whichever bundle a map has, in this order:
+
+1. **Quest bundle in the song folder**: `bundleAndroid2021.vivify`, or any Unity bundle whose name contains "android" or "quest". This is also what the Vivify Quest converter (desktop app, Unity Editor package, CLI) writes beside the PC bundle (vivify-quest `converter/README.md`).
+2. **Vivify-Quest's on-device conversion**: `ConvertedBundles/<prefix>/<prefix>_<hash>.vivify`; the older flat layout `ConvertedBundles/<prefix>_<hash>.vivify`; a `_replay` build only when nothing else exists.
+3. **A Unity bundle with any other name** in the song folder (found by its `UnityFS` signature).
+4. **The original PC bundle** (`bundleWindows2021.vivify`, then `bundleWindows2019.vivify`, then other Windows/standalone names), even if Vivify never converted it.
+
+Bundles are found by content: only files starting with `UnityFS` count, so a `.vivify` file that is not a bundle is ignored. Bundles from sources 3 and 4 always go through VTR's private copy, which sets `m_TargetPlatform` to Android (13) in every serialized file. This is the same step as the Vivify converter's `--retarget-only` mode, which that project documents as producing a bundle Quest can load. VTR never renders map shaders, so the PC shader code left inside does not matter; geometry, material values and textures are read from the copy.
+
+PC textures are block-compressed (BC1/BC3/BC4/BC5/BC6H/BC7), which Quest GPUs cannot sample. VTR decodes them on the CPU from the raw texture data, using vivify-quest's `TextureDecode` wrapper (TBRL, attributed) around the vendored `bcdec.h` (MIT/Unlicense, `core/third_party/`).
+
+Not verified on a headset: that Unity 2021 on Quest loads a retargeted Windows bundle built with Unity 2019 or 2021 without crashing. VTR loads it with the same crash trail as before: a crash during "load bundle (readable copy)" turns off "Read unreadable meshes" on the next launch. PC bundles still get the retarget-only copy.

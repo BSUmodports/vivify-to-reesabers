@@ -37,6 +37,11 @@ struct Metrics {
   std::optional<size_t> convertedShaderCount;  // distinct ReeSabers materials in the output
   std::optional<size_t> sourceShaderCount;     // distinct Unity shaders the converted parts used
   std::optional<FpsEstimate> fps;
+  // 0.1.0
+  std::optional<size_t> materials;           // model modules (one per material and group)
+  std::optional<size_t> textures;            // embedded textures
+  std::optional<size_t> animationTracks;     // animated values found
+  std::optional<size_t> animationsConverted; // turned into spins, drivers or scrolls
   json::Value ToJson() const;
 };
 

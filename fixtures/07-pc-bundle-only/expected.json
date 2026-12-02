@@ -1,0 +1,91 @@
+{
+  "format": "vtr-parity/1",
+  "status": "success",
+  "packages": [
+    {
+      "file": "VTR_PC_Only.reesaber",
+      "presetSha256": "47c7c8198b007b2f30142c24e544429eb09399cd43465119f43d6baac0fff624",
+      "geometry": [
+        {
+          "name": "geometry/saber-0.glb",
+          "sha256": "e14338a5dd60e2ba32b2a13348e58d0208d1455c8421b88566b7e6902b9689e5"
+        },
+        {
+          "name": "geometry/saber-1.glb",
+          "sha256": "6400f2000f3958d525f2466abd5933144e8fdf1206387e3d1da85b059ed55d28"
+        }
+      ],
+      "textures": [
+        {
+          "name": "textures/hilt_albedo-a3865cc9.png",
+          "sha256": "a3865cc9c1b085fe62e536718091f83989824142e05e87cdb3a35f892249ecae"
+        },
+        {
+          "name": "textures/trail_gradient-0dc9c8ea.png",
+          "sha256": "0dc9c8ea2a1159f9b986e1dc41f3030c12bb69280c2482969c93e922cb11c617"
+        }
+      ],
+      "modules": 3,
+      "trails": 1,
+      "groups": 0
+    }
+  ],
+  "metrics": {
+    "triangles": 36,
+    "polygons": 18,
+    "vertices": 32,
+    "convertedShaderCount": 3,
+    "sourceShaderCount": 3,
+    "materials": 2,
+    "textures": 2,
+    "animationTracks": 0,
+    "animationsConverted": 0,
+    "fpsEstimate": {
+      "costMs": 0.361,
+      "budgetPercent": 3.2,
+      "estimatedFps": 90,
+      "basis": "Estimate, not a measurement: Quest 2 at 90 Hz, ~1.2M triangles per frame, 0.02 ms per draw, 0.12 ms per trail, 9 ms baseline for the rest of the map."
+    }
+  },
+  "colors": {
+    "mapColorSchemes": [],
+    "materials": [
+      {
+        "hand": "saber",
+        "material": "BladeGlow",
+        "followsSaberColor": true,
+        "fixedColor": null,
+        "materialColor": "#ff3333ff"
+      },
+      {
+        "hand": "saber",
+        "material": "Hilt",
+        "followsSaberColor": true,
+        "fixedColor": null,
+        "materialColor": "#333333ff"
+      }
+    ],
+    "trail": "follows the saber colour"
+  },
+  "diagnostics": [],
+  "properties": [
+    "material:assets/sabers/saber.prefab/BladeGlow: shader:approximated",
+    "material:assets/sabers/saber.prefab/BladeGlow: color:converted",
+    "material:assets/sabers/saber.prefab/Hilt: shader:converted",
+    "material:assets/sabers/saber.prefab/Hilt: color:converted",
+    "model:texture hilt_albedo:converted",
+    "model:geometry:converted",
+    "trail:trailDuration:approximated",
+    "trail:trailGranularity:approximated",
+    "trail:trailSamplingFrequency:skipped",
+    "trail:trailTopPos/trailBottomPos:approximated",
+    "trail:trail shader:approximated",
+    "trail:trail texture:approximated",
+    "trail:trail color:converted"
+  ],
+  "index": {
+    "eligible": true,
+    "sabers": 2,
+    "bundle": "pc-bundle"
+  }
+}

@@ -6,6 +6,24 @@
 
 namespace vtr {
 
+TextureSlot const* MaterialInfo::Texture(std::string const& property) const {
+  for (auto const& t : textures)
+    if (t.property == property) return &t;
+  return nullptr;
+}
+
+std::optional<float> MaterialInfo::Float(std::string const& property) const {
+  auto it = floats.find(property);
+  if (it == floats.end()) return std::nullopt;
+  return it->second;
+}
+
+bool HandSource::IsUnder(int node, int ancestor) const {
+  for (int n = node, guard = 0; n >= 0 && n < static_cast<int>(nodes.size()) && guard < 256; n = nodes[n].parent, guard++)
+    if (n == ancestor) return true;
+  return false;
+}
+
 size_t MeshData::TriangleCount() const {
   size_t n = 0;
   for (auto const& s : submeshes) n += s.size() / 3;
@@ -61,6 +79,103 @@ std::optional<Color> ColorFrom(json::Value const* v) {
                static_cast<float>(a[2].AsNumber()), static_cast<float>(a[3].AsNumber())};
 }
 
+template <size_t N>
+json::Value Arr(std::array<float, N> const& a) {
+  json::Array out;
+  for (float f : a) out.emplace_back(f);
+  return json::Value(std::move(out));
+}
+
+template <size_t N>
+std::optional<std::array<float, N>> ArrFrom(json::Value const* v) {
+  if (v == nullptr || !v->IsArray() || v->AsArray().size() != N) return std::nullopt;
+  std::array<float, N> out{};
+  for (size_t i = 0; i < N; i++) {
+    if (!v->AsArray()[i].IsNumber()) return std::nullopt;
+    out[i] = static_cast<float>(v->AsArray()[i].AsNumber());
+  }
+  return out;
+}
+
+template <size_t N>
+json::Value ArrList(std::vector<std::array<float, N>> const& list) {
+  json::Array out;
+  for (auto const& a : list) out.push_back(Arr(a));
+  return json::Value(std::move(out));
+}
+
+template <size_t N>
+std::vector<std::array<float, N>> ArrListFrom(json::Value const* v) {
+  std::vector<std::array<float, N>> out;
+  if (v == nullptr) return out;
+  for (auto const& x : v->AsArray())
+    if (auto a = ArrFrom<N>(&x)) out.push_back(*a);
+  return out;
+}
+
+json::Value ClipJson(AnimationClipInfo const& c) {
+  json::Value o = json::Value::MakeObject();
+  o.Set("name", c.name);
+  o.Set("source", c.source);
+  o.Set("ownerNode", c.ownerNode);
+  o.Set("length", c.length);
+  o.Set("frameRate", c.frameRate);
+  o.Set("looping", c.looping);
+  json::Array times;
+  for (float t : c.times) times.emplace_back(t);
+  o.Set("times", json::Value(std::move(times)));
+  json::Value nodes = json::Value::MakeArray();
+  for (auto const& n : c.nodes) {
+    json::Value no = json::Value::MakeObject();
+    no.Set("node", n.node);
+    no.Set("position", ArrList(n.position));
+    no.Set("rotation", ArrList(n.rotation));
+    no.Set("scale", ArrList(n.scale));
+    nodes.Push(std::move(no));
+  }
+  o.Set("nodes", std::move(nodes));
+  json::Value mats = json::Value::MakeArray();
+  for (auto const& m : c.materials) {
+    json::Value mo = json::Value::MakeObject();
+    mo.Set("node", m.node);
+    mo.Set("property", m.property);
+    mo.Set("values", ArrList(m.values));
+    mats.Push(std::move(mo));
+  }
+  o.Set("materials", std::move(mats));
+  return o;
+}
+
+AnimationClipInfo ClipFrom(json::Value const& v) {
+  AnimationClipInfo c;
+  c.name = v.GetString("name").value_or("");
+  c.source = v.GetString("source").value_or("");
+  c.ownerNode = static_cast<int>(v.GetNumber("ownerNode").value_or(-1));
+  c.length = static_cast<float>(v.GetNumber("length").value_or(0));
+  c.frameRate = static_cast<float>(v.GetNumber("frameRate").value_or(0));
+  if (auto const* l = v.Find("looping")) c.looping = l->AsBool();
+  if (auto const* t = v.Find("times"))
+    for (auto const& x : t->AsArray()) c.times.push_back(static_cast<float>(x.AsNumber()));
+  if (auto const* nodes = v.Find("nodes"))
+    for (auto const& n : nodes->AsArray()) {
+      NodeTrack t;
+      t.node = static_cast<int>(n.GetNumber("node").value_or(-1));
+      t.position = ArrListFrom<3>(n.Find("position"));
+      t.rotation = ArrListFrom<4>(n.Find("rotation"));
+      t.scale = ArrListFrom<3>(n.Find("scale"));
+      c.nodes.push_back(std::move(t));
+    }
+  if (auto const* mats = v.Find("materials"))
+    for (auto const& m : mats->AsArray()) {
+      MaterialTrack t;
+      t.node = static_cast<int>(m.GetNumber("node").value_or(-1));
+      t.property = m.GetString("property").value_or("");
+      t.values = ArrListFrom<4>(m.Find("values"));
+      c.materials.push_back(std::move(t));
+    }
+  return c;
+}
+
 json::Value MaterialJson(MaterialInfo const& m) {
   json::Value o = json::Value::MakeObject();
   o.Set("name", m.name);
@@ -70,6 +185,30 @@ json::Value MaterialJson(MaterialInfo const& m) {
   o.Set("mainTextureReadable", m.mainTextureReadable);
   o.Set("mainTexturePng", m.mainTexturePng.empty() ? json::Value() : json::Value(hash::Base64Encode(m.mainTexturePng)));
   o.Set("mainTextureDownscaled", m.mainTextureDownscaled);
+  o.Set("renderQueue", m.renderQueue);
+  json::Value floats = json::Value::MakeObject();
+  for (auto const& [k, f] : m.floats) floats.Set(k, f);
+  o.Set("floats", std::move(floats));
+  json::Value colors = json::Value::MakeObject();
+  for (auto const& [k, c] : m.colors) colors.Set(k, ColorJson(c));
+  o.Set("colors", std::move(colors));
+  json::Value vectors = json::Value::MakeObject();
+  for (auto const& [k, v] : m.vectors) vectors.Set(k, Arr(v));
+  o.Set("vectors", std::move(vectors));
+  json::Value textures = json::Value::MakeArray();
+  for (auto const& t : m.textures) {
+    json::Value to = json::Value::MakeObject();
+    to.Set("property", t.property);
+    to.Set("name", t.name);
+    to.Set("png", t.png.empty() ? json::Value() : json::Value(hash::Base64Encode(t.png)));
+    to.Set("downscaled", t.downscaled);
+    to.Set("tiling", json::Value(json::Array{t.scaleX, t.scaleY, t.offsetX, t.offsetY}));
+    textures.Push(std::move(to));
+  }
+  o.Set("textures", std::move(textures));
+  json::Value keywords = json::Value::MakeArray();
+  for (auto const& k : m.keywords) keywords.Push(k);
+  o.Set("keywords", std::move(keywords));
   return o;
 }
 
@@ -82,6 +221,33 @@ MaterialInfo MaterialFrom(json::Value const& v) {
   if (auto const* r = v.Find("mainTextureReadable")) m.mainTextureReadable = r->AsBool();
   if (auto png = v.GetString("mainTexturePng")) m.mainTexturePng = hash::Base64Decode(*png).value_or("");
   if (auto const* d = v.Find("mainTextureDownscaled")) m.mainTextureDownscaled = d->AsBool();
+  m.renderQueue = static_cast<int>(v.GetNumber("renderQueue").value_or(-1));
+  if (auto const* f = v.Find("floats"))
+    for (auto const& [k, x] : f->AsObject())
+      if (x.IsNumber()) m.floats[k] = static_cast<float>(x.AsNumber());
+  if (auto const* c = v.Find("colors"))
+    for (auto const& [k, x] : c->AsObject())
+      if (auto col = ColorFrom(&x)) m.colors[k] = *col;
+  if (auto const* vec = v.Find("vectors"))
+    for (auto const& [k, x] : vec->AsObject())
+      if (auto a = ArrFrom<4>(&x)) m.vectors[k] = *a;
+  if (auto const* t = v.Find("textures"))
+    for (auto const& x : t->AsArray()) {
+      TextureSlot slot;
+      slot.property = x.GetString("property").value_or("");
+      slot.name = x.GetString("name").value_or("");
+      if (auto png = x.GetString("png")) slot.png = hash::Base64Decode(*png).value_or("");
+      if (auto const* d = x.Find("downscaled")) slot.downscaled = d->AsBool();
+      if (auto tiling = ArrFrom<4>(x.Find("tiling"))) {
+        slot.scaleX = (*tiling)[0];
+        slot.scaleY = (*tiling)[1];
+        slot.offsetX = (*tiling)[2];
+        slot.offsetY = (*tiling)[3];
+      }
+      m.textures.push_back(std::move(slot));
+    }
+  if (auto const* k = v.Find("keywords"))
+    for (auto const& x : k->AsArray()) m.keywords.push_back(x.AsString());
   return m;
 }
 
@@ -113,6 +279,7 @@ json::Value HandJson(HandSource const& h) {
     json::Value idx = json::Value::MakeArray();
     for (int i : p.materialIndices) idx.Push(i);
     po.Set("materialIndices", std::move(idx));
+    po.Set("node", p.node);
     po.Set("mesh", ToJson(p.mesh));
     parts.Push(std::move(po));
   }
@@ -120,6 +287,20 @@ json::Value HandJson(HandSource const& h) {
   json::Value skipped = json::Value::MakeArray();
   for (auto const& s : h.skippedRenderers) skipped.Push(s);
   o.Set("skippedRenderers", std::move(skipped));
+  json::Value nodes = json::Value::MakeArray();
+  for (auto const& n : h.nodes) {
+    json::Value no = json::Value::MakeObject();
+    no.Set("path", n.path);
+    no.Set("parent", n.parent);
+    no.Set("position", Arr(n.position));
+    no.Set("rotation", Arr(n.rotation));
+    no.Set("scale", Arr(n.scale));
+    nodes.Push(std::move(no));
+  }
+  o.Set("nodes", std::move(nodes));
+  json::Value clips = json::Value::MakeArray();
+  for (auto const& c : h.clips) clips.Push(ClipJson(c));
+  o.Set("clips", std::move(clips));
   return o;
 }
 
@@ -138,6 +319,7 @@ std::optional<HandSource> HandFrom(json::Value const* v, std::string& error) {
       if (auto const* s = p.Find("skinned")) part.skinned = s->AsBool();
       if (auto const* idx = p.Find("materialIndices"))
         for (auto const& i : idx->AsArray()) part.materialIndices.push_back(static_cast<int>(i.AsNumber(-1)));
+      part.node = static_cast<int>(p.GetNumber("node").value_or(-1));
       auto const* mesh = p.Find("mesh");
       if (mesh == nullptr) {
         error = "part '" + part.name + "' has no mesh";
@@ -151,6 +333,18 @@ std::optional<HandSource> HandFrom(json::Value const* v, std::string& error) {
   }
   if (auto const* skipped = v->Find("skippedRenderers"))
     for (auto const& s : skipped->AsArray()) h.skippedRenderers.push_back(s.AsString());
+  if (auto const* nodes = v->Find("nodes"))
+    for (auto const& n : nodes->AsArray()) {
+      NodeInfo ni;
+      ni.path = n.GetString("path").value_or("");
+      ni.parent = static_cast<int>(n.GetNumber("parent").value_or(-1));
+      if (auto a = ArrFrom<3>(n.Find("position"))) ni.position = *a;
+      if (auto a = ArrFrom<4>(n.Find("rotation"))) ni.rotation = *a;
+      if (auto a = ArrFrom<3>(n.Find("scale"))) ni.scale = *a;
+      h.nodes.push_back(std::move(ni));
+    }
+  if (auto const* clips = v->Find("clips"))
+    for (auto const& c : clips->AsArray()) h.clips.push_back(ClipFrom(c));
   return h;
 }
 

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <fstream>
 #include <set>
 
 #include "vtr/Paths.hpp"
@@ -87,7 +88,54 @@ uint32_t AndroidCrc(json::Value const& info) {
   return crc != nullptr && crc->IsNumber() ? static_cast<uint32_t>(crc->AsNumber()) : 0;
 }
 
+// {r,g,b[,a]} object (v2 colours, 0..1) -> Color.
+std::optional<Color> ObjectColor(json::Value const* v) {
+  if (v == nullptr || !v->IsObject()) return std::nullopt;
+  auto r = MemberFloat(*v, "r"), g = MemberFloat(*v, "g"), b = MemberFloat(*v, "b");
+  if (!r || !g || !b) return std::nullopt;
+  return Color{*r, *g, *b, MemberFloat(*v, "a").value_or(1.0f)};
+}
+
+std::optional<Color> AnyColor(json::Value const* v) {
+  if (v == nullptr) return std::nullopt;
+  if (v->IsString()) return ParseHexColor(v->AsString());
+  return ObjectColor(v);
+}
+
+// Song-folder files that are never bundles (skipped before reading a signature).
+bool NeverABundle(std::string const& lowerExt) {
+  static char const* const kExt[] = {".dat", ".json", ".ogg", ".egg", ".wav", ".mp3", ".jpg", ".jpeg",
+                                     ".png", ".bmp", ".txt", ".md",   ".zip", ".mp4", ".webm"};
+  for (char const* e : kExt)
+    if (lowerExt == e) return true;
+  return false;
+}
+
 }  // namespace
+
+char const* ToString(BundleOrigin origin) {
+  switch (origin) {
+    case BundleOrigin::Android: return "quest-bundle";
+    case BundleOrigin::VivifyConverted: return "vivify-converted";
+    case BundleOrigin::Unnamed: return "unnamed-bundle";
+    case BundleOrigin::Pc: return "pc-bundle";
+  }
+  return "?";
+}
+
+std::optional<BundleChoice> BundleInfo::Best() const {
+  if (android) return BundleChoice{*android, BundleOrigin::Android};
+  if (converted) return BundleChoice{*converted, BundleOrigin::VivifyConverted};
+  if (!unnamed.empty()) return BundleChoice{unnamed.front(), BundleOrigin::Unnamed};
+  if (!windows.empty()) return BundleChoice{windows.front(), BundleOrigin::Pc};
+  return std::nullopt;
+}
+
+bool IsUnityBundle(fs::path const& file) {
+  std::ifstream in(file, std::ios::binary);
+  char sig[7] = {};
+  return in.read(sig, 7) && std::string_view(sig, 7) == "UnityFS";
+}
 
 std::string ConvertedPrefix(std::string_view folderName) {
   // Mirrors vivify-quest src/VivifyAssets.cpp ConvertedBundlePathFor().
@@ -194,6 +242,12 @@ json::Value MapEntry::ToJson() const {
   json::Value win = json::Value::MakeArray();
   for (auto const& w : bundles.windows) win.Push(w.filename().string());
   b.Set("windows", std::move(win));
+  json::Value unnamedJson = json::Value::MakeArray();
+  for (auto const& u : bundles.unnamed) unnamedJson.Push(u.filename().string());
+  b.Set("unnamed", std::move(unnamedJson));
+  auto best = bundles.Best();
+  b.Set("selected", best ? json::Value(best->path.filename().string()) : json::Value());
+  b.Set("selectedOrigin", best ? json::Value(ToString(best->origin)) : json::Value());
   b.Set("androidCrc", bundles.androidCrc);
   o.Set("bundles", std::move(b));
   json::Value sabersJson = json::Value::MakeArray();
@@ -221,6 +275,17 @@ json::Value MapEntry::ToJson() const {
     sabersJson.Push(std::move(so));
   }
   o.Set("sabers", std::move(sabersJson));
+  json::Value schemes = json::Value::MakeArray();
+  for (auto const& c : colorSchemes) {
+    json::Value co = json::Value::MakeObject();
+    co.Set("difficultyFile", c.difficultyFile);
+    co.Set("difficulty", c.difficulty);
+    co.Set("left", c.left ? json::Value(ToHex(*c.left)) : json::Value());
+    co.Set("right", c.right ? json::Value(ToHex(*c.right)) : json::Value());
+    co.Set("source", c.source);
+    schemes.Push(std::move(co));
+  }
+  o.Set("colorSchemes", std::move(schemes));
   o.Set("eligible", eligible);
   o.Set("ineligibleReason", ineligibleReason);
   return o;
@@ -233,33 +298,59 @@ MapEntry IndexMapFolder(fs::path const& folder, Options const& options) {
   std::string const subject = entry.folderName;
   std::error_code ec;
 
-  // Bundles present in the song folder (never opened or modified here).
+  // Bundles in the song folder, found by content (the "UnityFS" signature),
+  // classified by name. Only the first 7 bytes of a file are read here.
+  std::vector<fs::path> files2021, files2019, otherPc;
   for (auto const& f : fs::directory_iterator(folder, ec)) {
     std::error_code fec;
-    if (!f.is_regular_file(fec) || fec) continue;
-    std::string name = f.path().filename().string();
-    std::string lower = Lower(name);
-    if (lower == Lower(kAndroidBundle)) entry.bundles.android = f.path();
-    for (auto const* w : kWindowsBundles)
-      if (lower == Lower(w)) entry.bundles.windows.push_back(f.path());
+    if (!f.is_regular_file(fec) || fec || f.is_symlink(fec)) continue;
+    std::string lower = Lower(f.path().filename().string());
     if (f.path().extension() == ".vivify") entry.isVivifyMap = true;
+    if (NeverABundle(Lower(f.path().extension().string()))) continue;
+    if (!IsUnityBundle(f.path())) continue;
+    entry.isVivifyMap = true;
+    if (lower == Lower(kAndroidBundle)) entry.bundles.android = f.path();
+    else if (lower.find("android") != std::string::npos || lower.find("quest") != std::string::npos) {
+      if (!entry.bundles.android) entry.bundles.android = f.path();  // converter output under another name
+    } else if (lower == Lower(kWindowsBundles[0])) files2021.push_back(f.path());
+    else if (lower == Lower(kWindowsBundles[1])) files2019.push_back(f.path());
+    else if (lower.find("windows") != std::string::npos || lower.find("standalone") != std::string::npos ||
+             lower.find("win64") != std::string::npos)
+      otherPc.push_back(f.path());
+    else entry.bundles.unnamed.push_back(f.path());
   }
+  for (auto* list : {&files2021, &files2019, &otherPc})
+    entry.bundles.windows.insert(entry.bundles.windows.end(), list->begin(), list->end());
+  std::sort(entry.bundles.unnamed.begin(), entry.bundles.unnamed.end());
+
   if (options.convertedRoot) {
-    fs::path dir = *options.convertedRoot / ConvertedPrefix(entry.folderName);
-    std::optional<fs::file_time_type> newest;
-    for (auto const& f : fs::directory_iterator(dir, ec)) {
+    // Vivify-Quest's cache: ConvertedBundles/<prefix>/<prefix>_<hash>.vivify
+    // (0.15.20+), or flat ConvertedBundles/<prefix>_<hash>.vivify (older).
+    // Derived builds (eye/blit/tessellation, "name.x.vivify") are skipped; a
+    // replay build is used only when no normal one exists.
+    std::string const prefix = ConvertedPrefix(entry.folderName);
+    std::optional<fs::file_time_type> newest, newestReplay;
+    std::optional<fs::path> replay;
+    auto consider = [&](fs::path const& p, bool flat) {
       std::error_code fec;
-      if (!f.is_regular_file(fec) || fec || f.path().extension() != ".vivify") continue;
-      std::string stem = f.path().stem().string();
-      // Skip Vivify's derived builds (replay/eye/blit/tessellation variants).
-      if (stem.find('.') != std::string::npos || stem.size() < 18 || stem.ends_with("_replay")) continue;
-      auto t = f.last_write_time(fec);
-      if (fec) continue;
-      if (!newest || t > *newest) {
+      if (p.extension() != ".vivify" || !fs::is_regular_file(fs::symlink_status(p, fec))) return;
+      std::string stem = p.stem().string();
+      if (stem.find('.') != std::string::npos || stem.size() < 18) return;
+      if (flat && stem.rfind(prefix + "_", 0) != 0) return;
+      auto t = fs::last_write_time(p, fec);
+      if (fec) return;
+      if (stem.ends_with("_replay")) {
+        if (!newestReplay || t > *newestReplay) newestReplay = t, replay = p;
+      } else if (!newest || t > *newest) {
         newest = t;
-        entry.bundles.converted = f.path();
+        entry.bundles.converted = p;
       }
-    }
+    };
+    for (auto const& f : fs::directory_iterator(*options.convertedRoot / prefix, ec)) consider(f.path(), false);
+    ec.clear();
+    if (!entry.bundles.converted)
+      for (auto const& f : fs::directory_iterator(*options.convertedRoot, ec)) consider(f.path(), true);
+    if (!entry.bundles.converted && replay) entry.bundles.converted = replay;
   }
 
   auto infoPath = FindInfo(folder);
@@ -284,15 +375,42 @@ MapEntry IndexMapFolder(fs::path const& folder, Options const& options) {
   entry.bundles.androidCrc = AndroidCrc(*info);
   if (entry.bundles.androidCrc != 0) entry.isVivifyMap = true;
 
+  // Colour schemes declared in Info.dat (v2 "_colorSchemes[].colorScheme",
+  // v4 "colorSchemes[]" with hex strings), referenced by index per difficulty.
+  std::vector<std::pair<std::optional<Color>, std::optional<Color>>> infoSchemes;
+  if (auto const* schemes = Member(*info, "colorSchemes"); schemes != nullptr && schemes->IsArray()) {
+    for (auto const& sc : schemes->AsArray()) {
+      json::Value const* body = sc.Find("colorScheme");
+      if (body == nullptr) body = &sc;
+      infoSchemes.emplace_back(AnyColor(body->Find("saberAColor")), AnyColor(body->Find("saberBColor")));
+    }
+  }
+
   // Difficulty files, v2 sets or v4 flat list.
   std::vector<std::string> files;
   auto considerDifficulty = [&](json::Value const& d, char const* fileKey) {
     auto file = MemberString(d, fileKey);
     if (!file) return;
+    ColorScheme scheme;
+    scheme.difficultyFile = *file;
+    scheme.difficulty = MemberString(d, "difficulty").value_or("");
+    if (auto idx = MemberFloat(d, "beatmapColorSchemeIdx"); idx && *idx >= 0 && *idx < infoSchemes.size()) {
+      scheme.left = infoSchemes[static_cast<size_t>(*idx)].first;
+      scheme.right = infoSchemes[static_cast<size_t>(*idx)].second;
+      scheme.source = "Info.dat colour scheme " + std::to_string(static_cast<int>(*idx));
+    }
     if (json::Value const* custom = Member(d, "customData"); custom != nullptr && custom->IsObject()) {
       if (ContainsVivify(Member(*custom, "requirements")) || ContainsVivify(Member(*custom, "suggestions")))
         entry.isVivifyMap = true;
+      // Per-difficulty override (v2 "_colorLeft"/"_colorRight"; v4 "colorLeft"/"colorRight").
+      auto left = ObjectColor(Member(*custom, "colorLeft")), right = ObjectColor(Member(*custom, "colorRight"));
+      if (left || right) {
+        if (left) scheme.left = left;
+        if (right) scheme.right = right;
+        scheme.source = "difficulty colorLeft/colorRight";
+      }
     }
+    if (scheme.left || scheme.right) entry.colorSchemes.push_back(scheme);
     if (std::find(files.begin(), files.end(), *file) == files.end()) files.push_back(*file);
   };
   if (auto const* sets = Member(*info, "difficultyBeatmapSets"); sets != nullptr && sets->IsArray()) {
@@ -342,12 +460,13 @@ MapEntry IndexMapFolder(fs::path const& folder, Options const& options) {
   bool hasTrail = std::any_of(entry.sabers.begin(), entry.sabers.end(), [](auto const& s) { return s.trail.has_value(); });
   if (!hasModel && !hasTrail) {
     entry.ineligibleReason = "No custom saber";
-  } else if (!entry.bundles.QuestBundle()) {
-    entry.ineligibleReason = entry.bundles.windows.empty()
-                                 ? "No Quest bundle found"
-                                 : "Only a PC bundle: play the map once so Vivify converts it on this Quest";
+  } else if (!entry.bundles.Best()) {
+    entry.ineligibleReason = "No asset bundle found";
   } else {
     entry.eligible = true;
+    if (entry.bundles.Best()->origin == BundleOrigin::Pc)
+      entry.report.Info("index.pc_bundle", subject,
+                        "Only the PC bundle is installed; VTR will read a retargeted private copy of it");
   }
   return entry;
 }

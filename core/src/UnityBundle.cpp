@@ -564,6 +564,8 @@ struct SerializedFile {
   bool parsed = false;
   bool typeTree = false;
   bool bigEndian = false;
+  size_t platformOffset = 0;  // m_TargetPlatform, relative to the node
+  int32_t platform = -1;
   std::vector<SerializedType> types;
   std::vector<ObjectEntry> objects;
 };
@@ -589,8 +591,9 @@ SerializedFile ParseSerialized(uint8_t const* data, size_t size) {
     return f;  // e.g. a .resS payload node
   r.big(bigEndian);
   f.bigEndian = bigEndian;
-  r.cstr(64);       // unity version
-  r.skip(4);        // target platform
+  r.cstr(64);  // unity version
+  f.platformOffset = r.pos();
+  f.platform = static_cast<int32_t>(r.u32());
   f.typeTree = version >= 13 ? r.u8() != 0 : true;
   uint32_t typeCount = r.u32();
   if (!r.ok() || typeCount > 100000) return f;
@@ -754,7 +757,9 @@ bool ReadArchive(std::filesystem::path const& file, Archive& out, std::string& e
   return true;
 }
 
-std::vector<uint8_t> WriteArchive(Archive const& a) {
+namespace {
+// Header + block table; the data follows unchanged.
+std::vector<uint8_t> ArchiveHeaderBytes(Archive const& a) {
   std::vector<uint8_t> info(16, 0);  // hash: not checked by Unity for stored blocks
   uint64_t remaining = a.data.size();
   PutU32(info, static_cast<uint32_t>((remaining + kBlockSize - 1) / kBlockSize));
@@ -785,10 +790,47 @@ std::vector<uint8_t> WriteArchive(Archive const& a) {
   if (a.formatVersion >= 7)
     while (out.size() % 16) out.push_back(0);
   out.insert(out.end(), info.begin(), info.end());
-  out.insert(out.end(), a.data.begin(), a.data.end());
-  uint64_t total = out.size();
+  uint64_t total = out.size() + a.data.size();
   for (int i = 0; i < 8; i++) out[sizeAt + i] = static_cast<uint8_t>(total >> (56 - 8 * i));
   return out;
+}
+}  // namespace
+
+std::vector<uint8_t> WriteArchive(Archive const& a) {
+  std::vector<uint8_t> out = ArchiveHeaderBytes(a);
+  out.insert(out.end(), a.data.begin(), a.data.end());
+  return out;
+}
+
+bool WriteArchiveFile(Archive const& a, std::filesystem::path const& dest, std::string& error) {
+  std::error_code ec;
+  std::filesystem::create_directories(dest.parent_path(), ec);
+  std::filesystem::path tmp = dest;
+  tmp += ".part";
+  {
+    std::ofstream os(tmp, std::ios::binary | std::ios::trunc);
+    if (!os) {
+      error = "cannot write " + tmp.string();
+      return false;
+    }
+    auto header = ArchiveHeaderBytes(a);
+    os.write(reinterpret_cast<char const*>(header.data()), static_cast<std::streamsize>(header.size()));
+    os.write(reinterpret_cast<char const*>(a.data.data()), static_cast<std::streamsize>(a.data.size()));
+    os.flush();
+    if (!os) {
+      os.close();
+      std::filesystem::remove(tmp, ec);
+      error = "writing the bundle copy failed (out of space?)";
+      return false;
+    }
+  }
+  std::filesystem::rename(tmp, dest, ec);
+  if (ec) {
+    std::filesystem::remove(tmp, ec);
+    error = "cannot move the bundle copy into place";
+    return false;
+  }
+  return true;
 }
 
 BundleSummary MarkMeshesReadable(Archive& archive) {
@@ -802,9 +844,10 @@ BundleSummary MarkMeshesReadable(Archive& archive) {
     for (auto const& o : f.objects) {
       if (o.typeIndex < 0 || static_cast<size_t>(o.typeIndex) >= f.types.size()) continue;
       auto const& t = f.types[static_cast<size_t>(o.typeIndex)];
-      if (t.classId != kClassMesh) continue;
+      bool const isMesh = t.classId == kClassMesh;
+      if (!isMesh && t.classId != kClassTexture2D) continue;
       if (!f.typeTree || t.nodes.empty() || o.start > node.size || o.size > node.size - o.start) {
-        s.meshesWithoutTypeTree++;
+        if (isMesh) s.meshesWithoutTypeTree++;
         continue;
       }
       Reader r(base + o.start, o.size);
@@ -820,34 +863,69 @@ BundleSummary MarkMeshesReadable(Archive& archive) {
           uint8_t& flag = base[o.start + before];
           if (flag <= 1) {  // only touch a byte that really is a bool
             found = true;
-            s.meshes++;
-            if (flag) s.meshesAlreadyReadable++;
-            else {
-              flag = 1;
-              s.meshesPatched++;
+            if (isMesh) {
+              s.meshes++;
+              if (flag) s.meshesAlreadyReadable++;
+              else s.meshesPatched++;
+            } else {
+              s.textures++;
+              if (!flag) s.texturesPatched++;
             }
+            flag = 1;
           }
         }
         break;
       }
-      if (!found) s.meshesWithoutTypeTree++;
+      if (!found && isMesh) s.meshesWithoutTypeTree++;
     }
   }
   s.ok = true;
   return s;
 }
 
-BundleSummary MakeReadableCopy(std::filesystem::path const& source, std::filesystem::path const& dest) {
+std::string BuildTargetName(int32_t target) {
+  switch (target) {
+    case 2: return "StandaloneOSX";
+    case 5: return "StandaloneWindows";
+    case 9: return "iOS";
+    case 13: return "Android";
+    case 19: return "StandaloneWindows64";
+    case 20: return "WebGL";
+    case 24: return "StandaloneLinux64";
+    default: return "BuildTarget " + std::to_string(target);
+  }
+}
+
+void RetargetToAndroid(Archive& archive, BundleSummary& summary) {
+  for (auto const& node : archive.nodes) {
+    uint8_t* base = archive.data.data() + node.offset;
+    SerializedFile f = ParseSerialized(base, static_cast<size_t>(node.size));
+    if (!f.parsed || f.platformOffset + 4 > node.size) continue;
+    if (summary.sourcePlatform < 0) summary.sourcePlatform = f.platform;
+    if (f.platform == kBuildTargetAndroid) continue;
+    uint32_t v = static_cast<uint32_t>(kBuildTargetAndroid);
+    for (int i = 0; i < 4; i++)
+      base[f.platformOffset + i] = static_cast<uint8_t>(f.bigEndian ? v >> (8 * (3 - i)) : v >> (8 * i));
+    summary.retargeted++;
+  }
+}
+
+BundleSummary MakeReadableCopy(std::filesystem::path const& source, std::filesystem::path const& dest,
+                               CopyOptions const& options) {
   BundleSummary s;
   Archive a;
   if (!ReadArchive(source, a, s.error)) return s;
-  s = MarkMeshesReadable(a);
-  std::vector<uint8_t> bytes = WriteArchive(a);
-  if (!paths::WriteFileAtomic(dest, std::string_view(reinterpret_cast<char const*>(bytes.data()), bytes.size()),
-                              s.error)) {
-    s.ok = false;
-    return s;
+  BundleSummary platform;
+  if (options.retargetToAndroid) RetargetToAndroid(a, platform);
+  if (options.markReadable) {
+    s = MarkMeshesReadable(a);
+  } else {
+    s.ok = true;
+    s.unityVersion = a.unityVersion;
   }
+  s.sourcePlatform = platform.sourcePlatform;
+  s.retargeted = platform.retargeted;
+  if (!WriteArchiveFile(a, dest, s.error)) s.ok = false;
   return s;
 }
 

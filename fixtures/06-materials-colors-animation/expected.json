@@ -1,0 +1,109 @@
+{
+  "format": "vtr-parity/1",
+  "status": "partial-success",
+  "packages": [
+    {
+      "file": "VTR_Materials_And_Motion.reesaber",
+      "presetSha256": "add38a6f0fc2abb95600a1bd9cc55c398ec30cb6a30b18ad91b1a0440018415a",
+      "geometry": [
+        {
+          "name": "geometry/saber-0.glb",
+          "sha256": "ac66bc7207d94e50902443defefd35e99bfc73ad551e302d52761e7e830f2fb1"
+        },
+        {
+          "name": "geometry/saber-1.glb",
+          "sha256": "5dc7d44b40ad54e6e8383d68f5f6ba8d1ee8b126e458ea8db65d0935531687d3"
+        },
+        {
+          "name": "geometry/saber-2.glb",
+          "sha256": "4538a74cd2f3fd88d392c2ac99eada8232676e436e975bd868f721401819f80b"
+        }
+      ],
+      "textures": [
+        {
+          "name": "textures/metal_albedo-d8d95c91.png",
+          "sha256": "d8d95c9136b4d7ce97fe2f9ee2263af2bc6c72abf4c9d7deb06441dcf0084caf"
+        },
+        {
+          "name": "textures/metal_normal-e80418f9.png",
+          "sha256": "e80418f9a0d051e6af54e4069fa92520b973fcb88905fc024a95d7f6de16543e"
+        }
+      ],
+      "modules": 4,
+      "trails": 0,
+      "groups": 1
+    }
+  ],
+  "metrics": {
+    "triangles": 44,
+    "polygons": 22,
+    "vertices": 36,
+    "convertedShaderCount": 2,
+    "sourceShaderCount": 2,
+    "materials": 3,
+    "textures": 2,
+    "animationTracks": 4,
+    "animationsConverted": 3,
+    "fpsEstimate": {
+      "costMs": 0.121,
+      "budgetPercent": 1.1,
+      "estimatedFps": 90,
+      "basis": "Estimate, not a measurement: Quest 2 at 90 Hz, ~1.2M triangles per frame, 0.02 ms per draw, 0.12 ms per trail, 9 ms baseline for the rest of the map."
+    }
+  },
+  "colors": {
+    "mapColorSchemes": [
+      {
+        "difficulty": "ExpertPlus",
+        "difficultyFile": "ExpertPlus.dat",
+        "left": "#ff3399ff",
+        "right": "#1ae6ffff",
+        "source": "Info.dat colour scheme 0"
+      }
+    ],
+    "materials": [
+      {
+        "hand": "saber",
+        "material": "Metal",
+        "followsSaberColor": true,
+        "fixedColor": null,
+        "materialColor": "#ffffffff"
+      },
+      {
+        "hand": "saber",
+        "material": "Gem",
+        "followsSaberColor": false,
+        "fixedColor": "#4dff99b3",
+        "materialColor": null
+      }
+    ],
+    "trail": "follows the saber colour"
+  },
+  "diagnostics": [],
+  "properties": [
+    "animation:assets/fancy.prefab clip 'Idle' rotation of Ring:approximated",
+    "animation:assets/fancy.prefab clip 'Idle' position of Blade:unsupported",
+    "animation:assets/fancy.prefab clip 'Idle' _Color on Blade:approximated",
+    "animation:assets/fancy.prefab clip 'Idle' _MainTex_ST on Gem:approximated",
+    "material:assets/fancy.prefab/Metal: shader:converted",
+    "material:assets/fancy.prefab/Metal: color:converted",
+    "material:assets/fancy.prefab/Metal: metallic:converted",
+    "material:assets/fancy.prefab/Metal: smoothness:converted",
+    "material:assets/fancy.prefab/Metal: culling:converted",
+    "material:assets/fancy.prefab/Metal: tiling:approximated",
+    "material:assets/fancy.prefab/Metal: keywords:skipped",
+    "model:texture metal_albedo:converted",
+    "model:normal map metal_normal:converted",
+    "material:assets/fancy.prefab/Gem: shader:approximated",
+    "material:assets/fancy.prefab/Gem: color:converted",
+    "material:assets/fancy.prefab/Gem: transparency:approximated",
+    "material:assets/fancy.prefab/Gem: uv scroll:approximated",
+    "model:geometry:converted",
+    "color:map colour schemes:converted"
+  ],
+  "index": {
+    "eligible": true,
+    "sabers": 2,
+    "bundle": "quest-bundle"
+  }
+}

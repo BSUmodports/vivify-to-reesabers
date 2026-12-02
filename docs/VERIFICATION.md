@@ -32,6 +32,16 @@ Mark each with date, VTR commit, Vivify-Quest and ReeSabers versions.
 | R4 | Try On refuses to overwrite a user preset with the same file name; reinstall over VTR's own preset works; a failed install leaves nothing behind | not yet run |
 | C4 | Maps whose meshes are not Read/Write enabled now convert a model (first in-game test: every map came out trail-only) | fix in place, re-test owed |
 | C5 | Trail and model show the map's texture instead of flat white (first in-game test: flat white) | fix in place, re-test owed |
+| S1 | Game starts reliably with VTR installed (report: up to 10 tries). VTR now sets custom-types' 1.40.8 liveness switch itself; cause not confirmed without a crash log | needs logs |
+| S2 | Convert no longer crashes (report: every conversion crashed, even simple sabers). GPU texture readback removed, all main-thread steps guarded, crash trail + auto-recovery added | re-test owed |
+| M1 | 0.1.0 materials: metallic/rough/transparent/culling look right on a converted saber; normal and glow maps show | not yet run |
+| M2 | 0.1.0 colours: `_Color` parts follow the player's saber colours; parts without `_Color` keep the map's fixed colour | not yet run |
+| A1 | 0.1.0 spins: a spinning part spins at the same speed and around the same point as in the Vivify map | not yet run |
+| A2 | 0.1.0 Time-loop drivers: scale/colour loops play once per clip length (assumption 2 in ASSESSMENT §6) | not yet run |
+| A3 | 0.1.0 sampling never crashes; if it does, VTR turns off "Read animations" on the next launch | not yet run |
+| B1 | A map with only `bundleWindows2021.vivify` (never played): converts with model and textures (from a retargeted copy) | not yet run |
+| B2 | A map converted with the Vivify Quest converter app (`bundleAndroid2021.vivify` beside the PC bundle): uses the Quest bundle | not yet run |
+| B3 | A map Vivify converted on device (cache only): uses `ConvertedBundles` | not yet run |
 | F1 | Trail and model performance in a Vivify map stays within the shown estimate's order of magnitude | not yet run |
 
 If R1 fails, fix the format in `core/src/ReeSabers.cpp` only and update `kFormatVerifiedInGame`. If R3 fails, keep the message that a restart may be needed and look for a documented ReeSabers refresh path; do not fake one.

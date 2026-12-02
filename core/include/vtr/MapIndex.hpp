@@ -23,6 +23,7 @@
 #include <string>
 #include <vector>
 
+#include "vtr/Color.hpp"
 #include "vtr/Diagnostics.hpp"
 #include "vtr/Json.hpp"
 
@@ -53,13 +54,45 @@ struct SaberAssignment {
   std::string difficultyFile;
 };
 
+// Where a bundle VTR can read came from, best first.
+enum class BundleOrigin {
+  Android,          // Quest bundle in the song folder (shipped, or written by the Vivify Quest converter)
+  VivifyConverted,  // Vivify-Quest's on-device conversion cache
+  Unnamed,          // a Unity bundle in the song folder with a non-standard name (platform read at convert time)
+  Pc,               // original PC bundle, not converted yet: VTR retargets a private copy
+};
+char const* ToString(BundleOrigin origin);
+
+struct BundleChoice {
+  std::filesystem::path path;
+  BundleOrigin origin = BundleOrigin::Android;
+};
+
 struct BundleInfo {
-  std::optional<std::filesystem::path> android;    // shipped Quest bundle
+  std::optional<std::filesystem::path> android;    // Quest bundle (name contains "android")
   std::optional<std::filesystem::path> converted;  // Vivify's on-device conversion
-  std::vector<std::filesystem::path> windows;      // PC bundles (not loadable on Quest)
+  std::vector<std::filesystem::path> windows;      // PC bundles, best first (2021 before 2019)
+  std::vector<std::filesystem::path> unnamed;      // other files that are Unity bundles
   uint32_t androidCrc = 0;                         // Info.dat assetBundle checksum, 0 when absent
-  // The bundle VTR reads on Quest: shipped Android bundle first, then Vivify's conversion.
-  std::optional<std::filesystem::path> QuestBundle() const { return android ? android : converted; }
+  // The bundle VTR converts from: Quest bundle, then Vivify's conversion, then
+  // an unnamed bundle, then the PC bundle (retargeted by VTR).
+  std::optional<BundleChoice> Best() const;
+  std::optional<std::filesystem::path> QuestBundle() const {
+    auto b = Best();
+    return b ? std::optional<std::filesystem::path>(b->path) : std::nullopt;
+  }
+};
+
+// True when the file starts with Unity's "UnityFS" archive signature.
+bool IsUnityBundle(std::filesystem::path const& file);
+
+// Saber colours a difficulty asks for (0.1.0), kept so later export modes can
+// use the map's own colours. `source` says where they came from.
+struct ColorScheme {
+  std::string difficultyFile;
+  std::string difficulty;  // "ExpertPlus", ...
+  std::optional<Color> left, right;
+  std::string source;  // "difficulty _colorLeft/_colorRight" or "Info.dat colour scheme N"
 };
 
 struct MapEntry {
@@ -69,6 +102,7 @@ struct MapEntry {
   bool isVivifyMap = false;
   BundleInfo bundles;
   std::vector<SaberAssignment> sabers;  // in beat order, all difficulties
+  std::vector<ColorScheme> colorSchemes;
   bool eligible = false;
   std::string ineligibleReason;
   Report report;

@@ -4,7 +4,7 @@
   "packages": [
     {
       "file": "VTR_Shared_Saber.reesaber",
-      "presetSha256": "fe901c4152e06ec2b2338fe7e3c77dd9af9b8655299ff58d48d97fd55e857f58",
+      "presetSha256": "9bac71780ac67a105c38dc1bfa21401b1810e10274d3c1782cfb029e60769c51",
       "geometry": [
         {
           "name": "geometry/saber-0.glb",
@@ -26,15 +26,20 @@
         }
       ],
       "modules": 3,
-      "trails": 1
+      "trails": 1,
+      "groups": 0
     }
   ],
   "metrics": {
     "triangles": 36,
     "polygons": 18,
     "vertices": 32,
-    "convertedShaderCount": 2,
+    "convertedShaderCount": 3,
     "sourceShaderCount": 3,
+    "materials": 2,
+    "textures": 2,
+    "animationTracks": 0,
+    "animationsConverted": 0,
     "fpsEstimate": {
       "costMs": 0.361,
       "budgetPercent": 3.2,
@@ -42,22 +47,45 @@
       "basis": "Estimate, not a measurement: Quest 2 at 90 Hz, ~1.2M triangles per frame, 0.02 ms per draw, 0.12 ms per trail, 9 ms baseline for the rest of the map."
     }
   },
+  "colors": {
+    "mapColorSchemes": [],
+    "materials": [
+      {
+        "hand": "saber",
+        "material": "BladeGlow",
+        "followsSaberColor": true,
+        "fixedColor": null,
+        "materialColor": "#ff3333ff"
+      },
+      {
+        "hand": "saber",
+        "material": "Hilt",
+        "followsSaberColor": true,
+        "fixedColor": null,
+        "materialColor": "#333333ff"
+      }
+    ],
+    "trail": "follows the saber colour"
+  },
   "diagnostics": [],
   "properties": [
-    "model:texture hilt_albedo:approximated",
+    "material:assets/sabers/saber.prefab/BladeGlow: shader:approximated",
+    "material:assets/sabers/saber.prefab/BladeGlow: color:converted",
+    "material:assets/sabers/saber.prefab/Hilt: shader:converted",
+    "material:assets/sabers/saber.prefab/Hilt: color:converted",
+    "model:texture hilt_albedo:converted",
     "model:geometry:converted",
-    "model:materials:approximated",
-    "model:colors:skipped",
     "trail:trailDuration:approximated",
     "trail:trailGranularity:approximated",
     "trail:trailSamplingFrequency:skipped",
     "trail:trailTopPos/trailBottomPos:approximated",
     "trail:trail shader:approximated",
     "trail:trail texture:approximated",
-    "trail:trail color:skipped"
+    "trail:trail color:converted"
   ],
   "index": {
     "eligible": true,
-    "sabers": 2
+    "sabers": 2,
+    "bundle": "quest-bundle"
   }
 }

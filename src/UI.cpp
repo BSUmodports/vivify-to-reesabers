@@ -116,6 +116,8 @@ struct RightWidgets {
   HMUI::CurvedTextMeshPro* shaders = nullptr;
   HMUI::CurvedTextMeshPro* mesh = nullptr;
   HMUI::CurvedTextMeshPro* fps = nullptr;
+  HMUI::CurvedTextMeshPro* materials = nullptr;
+  HMUI::CurvedTextMeshPro* animations = nullptr;
   HMUI::CurvedTextMeshPro* warnings = nullptr;
   HMUI::CurvedTextMeshPro* status = nullptr;
   UnityEngine::UI::Button* tryOn = nullptr;
@@ -149,6 +151,33 @@ void LeftViewController::DidActivate(bool firstActivation, bool, bool) {
         "merge coplanar triangle pairs into quads.");
     BSML::Lite::CreateToggle(parent, "Check for VTR updates", config.checkForUpdates, [](bool v) {
       Config::Get().checkForUpdates = v;
+      Config::Get().Save();
+    });
+    // Crash-recovery switches. VTR turns one off by itself if a conversion
+    // crashed in that step; turn it back on here.
+    BSML::Lite::AddHoverHint(
+        BSML::Lite::CreateToggle(parent, "Read unreadable meshes", config.useReadableCopy,
+                                 [](bool v) {
+                                   Config::Get().useReadableCopy = v;
+                                   Config::Get().Save();
+                                 })->get_gameObject(),
+        "Uses a temporary readable copy of the map's bundle so saber models can be read. Off: only meshes the map "
+        "author made readable convert.");
+    BSML::Lite::AddHoverHint(BSML::Lite::CreateToggle(parent, "Read textures", config.readTextures,
+                                                      [](bool v) {
+                                                        Config::Get().readTextures = v;
+                                                        Config::Get().Save();
+                                                      })->get_gameObject(),
+                             "Embed the map's saber and trail textures in the preset.");
+    BSML::Lite::AddHoverHint(BSML::Lite::CreateToggle(parent, "Read animations", config.readAnimations,
+                                                      [](bool v) {
+                                                        Config::Get().readAnimations = v;
+                                                        Config::Get().Save();
+                                                      })->get_gameObject(),
+                             "Sample the saber's animations so spins, pulses, colour loops and texture scrolls "
+                             "can be converted.");
+    BSML::Lite::CreateToggle(parent, "Show 3D preview", config.showPreview, [](bool v) {
+      Config::Get().showPreview = v;
       Config::Get().Save();
     });
 
@@ -284,8 +313,20 @@ void MainViewController::Refresh() {
     gMain.list->data->Clear();
     if (c.index)
       for (auto const& m : c.index->maps) {
-        std::string sub = m.eligible ? "<color=#7fff7f>Custom saber</color>"
-                                     : "<color=#aaaaaa>" + m.ineligibleReason + "</color>";
+        std::string sub;
+        if (m.eligible) {
+          auto best = m.bundles.Best();
+          char const* from = "";
+          switch (best->origin) {
+            case vtr::index::BundleOrigin::Android: from = "Quest bundle"; break;
+            case vtr::index::BundleOrigin::VivifyConverted: from = "Vivify-converted bundle"; break;
+            case vtr::index::BundleOrigin::Unnamed: from = "unnamed bundle"; break;
+            case vtr::index::BundleOrigin::Pc: from = "PC bundle (not converted yet)"; break;
+          }
+          sub = std::string("<color=#7fff7f>Custom saber</color> <color=#aaaaaa>from ") + from + "</color>";
+        } else {
+          sub = "<color=#aaaaaa>" + m.ineligibleReason + "</color>";
+        }
         gMain.list->data->Add(BSML::CustomCellInfo::construct(m.DisplayName(), sub));
       }
     gMain.list->tableView->ReloadData();
@@ -324,6 +365,11 @@ void RightViewController::DidActivate(bool firstActivation, bool, bool) {
     gRight.placeholder->set_alignment(TMPro::TextAlignmentOptions::Center);
     gRight.shaders = Text(root->get_transform(), "", 3.2f);
     gRight.mesh = Text(root->get_transform(), "", 3.2f);
+    gRight.materials = Text(root->get_transform(), "", 3.2f);
+    gRight.animations = Text(root->get_transform(), "", 3.2f);
+    BSML::Lite::AddHoverHint(gRight.animations->get_gameObject(),
+                             "ReeSabers has no keyframe animation. Steady spins, scale and colour loops and texture "
+                             "scrolls are converted; other movement is listed under the warnings.");
     gRight.fps = Text(root->get_transform(), "", 3.2f);
     BSML::Lite::AddHoverHint(gRight.fps->get_gameObject(),
                              "An estimate, not a measurement: Quest 2 at 90 Hz, ~1.2M triangles per frame, 0.02 ms "
@@ -354,7 +400,7 @@ void RightViewController::Refresh() {
   auto const* r = c.result ? &*c.result : nullptr;
   if (r != gRight.shownResult) {
     gRight.shownResult = r;
-    if (r) Preview::Show(gRight.previewAnchor, r->preview);
+    if (r && Config::Get().showPreview) Preview::Show(gRight.previewAnchor, r->preview);
     else Preview::Clear();
   }
   bool hasModel = r && !r->preview.empty();
@@ -385,6 +431,12 @@ void RightViewController::Refresh() {
                            (m.sourceShaderCount ? "  <color=#aaaaaa>(map used " + Count(*m.sourceShaderCount) + ")</color>" : ""));
   bool polys = Config::Get().meshCountMode == MeshCountMode::Polygons;
   gRight.mesh->set_text(std::string(polys ? "Polygons: " : "Triangles: ") + na(polys ? m.polygons : m.triangles));
+  gRight.materials->set_text("Materials: " + na(m.materials) + "   Textures: " + na(m.textures));
+  if (m.animationTracks && *m.animationTracks > 0)
+    gRight.animations->set_text("Animations: " + Count(*m.animationsConverted) + " of " + Count(*m.animationTracks) +
+                                " animated values converted");
+  else
+    gRight.animations->set_text(r ? "Animations: none found" : "Animations: N/A");
   if (m.fps)
     gRight.fps->set_text("Est. FPS impact: ~" + Fmt("%.2f", m.fps->costMs) + " ms/frame (" +
                          Fmt("%.1f", m.fps->budgetPercent) + "% of 90 Hz), est. " + Fmt("%.0f", m.fps->estimatedFps) +

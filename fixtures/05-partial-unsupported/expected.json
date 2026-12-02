@@ -4,7 +4,7 @@
   "packages": [
     {
       "file": "VTR_Partial_R.reesaber",
-      "presetSha256": "0ed3009ed8ecdec2dc131fda9deb9fc67f5e8510204f1053216fcbe4b9f4bb0a",
+      "presetSha256": "c0441000dd8c92a2ff6e75d9ee044980f4503ceec06fe867ada55ca681fd1300",
       "geometry": [
         {
           "name": "geometry/right-0.glb",
@@ -13,7 +13,8 @@
       ],
       "textures": [],
       "modules": 2,
-      "trails": 1
+      "trails": 1,
+      "groups": 0
     }
   ],
   "metrics": {
@@ -22,6 +23,10 @@
     "vertices": 12,
     "convertedShaderCount": 2,
     "sourceShaderCount": 1,
+    "materials": 1,
+    "textures": 0,
+    "animationTracks": 0,
+    "animationsConverted": 0,
     "fpsEstimate": {
       "costMs": 0.32,
       "budgetPercent": 2.9,
@@ -29,15 +34,28 @@
       "basis": "Estimate, not a measurement: Quest 2 at 90 Hz, ~1.2M triangles per frame, 0.02 ms per draw, 0.12 ms per trail, 9 ms baseline for the rest of the map."
     }
   },
+  "colors": {
+    "mapColorSchemes": [],
+    "materials": [
+      {
+        "hand": "right",
+        "material": "Body",
+        "followsSaberColor": false,
+        "fixedColor": "#ffffffff",
+        "materialColor": null
+      }
+    ],
+    "trail": "follows the saber colour"
+  },
   "diagnostics": [
     "warning:trail.material_missing"
   ],
   "properties": [
     "model:Sparks: ParticleSystemRenderer is not supported:unsupported",
     "model:Body:approximated",
+    "material:assets/fx.prefab/Body: shader:approximated",
+    "material:assets/fx.prefab/Body: color:approximated",
     "model:geometry:converted",
-    "model:materials:approximated",
-    "model:colors:skipped",
     "trail:trailDuration:approximated",
     "trail:trailGranularity:approximated",
     "trail:trailTopPos/trailBottomPos:approximated",
@@ -45,6 +63,7 @@
   ],
   "index": {
     "eligible": true,
-    "sabers": 1
+    "sabers": 1,
+    "bundle": "quest-bundle"
   }
 }
