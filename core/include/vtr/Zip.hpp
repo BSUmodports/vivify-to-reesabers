@@ -30,4 +30,9 @@ struct ReadLimits {
 std::optional<std::map<std::string, std::string>> ReadStored(std::string const& bytes, std::string& error,
                                                              ReadLimits const& limits = {});
 
+// Reads any ordinary zip (stored or deflate entries), e.g. a QMOD built by a
+// mod manager or `zip`, with the same name, size and CRC checks.
+std::optional<std::map<std::string, std::string>> ReadAny(std::string const& bytes, std::string& error,
+                                                           ReadLimits const& limits = {});
+
 }  // namespace vtr::zip

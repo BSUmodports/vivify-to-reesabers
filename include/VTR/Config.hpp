@@ -1,6 +1,7 @@
 #pragma once
 
 #include <string>
+#include <string_view>
 
 namespace VTR {
 
@@ -13,6 +14,10 @@ struct Config {
   bool convertTrails = true;
   bool trailTextures = true;  // embed the map's trail texture (off: plain trail)
   bool checkForUpdates = true;
+  // Install new nightly builds automatically (next launch). Defaults to on in
+  // nightly builds and off in stable releases; a saved choice wins.
+  bool nightlyUpdates = std::string_view(VTR_BUILD_CHANNEL) == "nightly";
+  std::string installedNightly;  // commit of the nightly already put in place
   // Crash-recovery switches: turned off automatically when a conversion
   // crashed in that step, and back on by the player in Config.
   bool readTextures = true;

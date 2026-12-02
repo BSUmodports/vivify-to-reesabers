@@ -23,6 +23,11 @@
 * Fixed (needs re-testing): the crash right at the end of converting a saber with a model ("100%"). The 3D preview used to build a model in the game world when a conversion finished, which was the one thing every crashing conversion had in common (trail-only maps never built it and never crashed). The preview is now drawn by VTR itself into a picture, so nothing is created in the game world any more
 * Fixed: switches that crash recovery had turned off (textures, meshes, animations, preview, trail texture) are turned back on once with this update, so trails use the map's texture again
 * Added: VTR finds maps by itself when you open the menu, and only reads maps that are new or changed since last time (the "Index" button is now "Rescan", which reads everything again)
+
+### Nightly auto-updater
+
+* Added: nightly auto-updater. Nightly builds check the rolling "nightly" pre-release when the menu opens; if a newer build exists it is downloaded, checked (SHA-256, mod id, game version 1.40.8, library, installed dependency versions) and put in place for the next game launch. The previous version is kept in Mods/VTR/backup. Turn it off with "Nightly updates" in Config (on by default in nightly builds, off in stable releases; builds you compile yourself never update)
+* Added: the nightly workflow now publishes each successful build as the "nightly" pre-release with a nightly.json the updater reads
 * Added: the list only shows maps that have custom sabers, each with its cover on the left
 
 ## Unreleased (0.0.2 fixes) (Authored by Blazer)

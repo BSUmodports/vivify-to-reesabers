@@ -51,3 +51,4 @@ Mark each with date, VTR commit, Vivify-Quest and ReeSabers versions.
 | F1 | Trail and model performance in a Vivify map stays within the shown estimate's order of magnitude | not yet run |
 
 If R1 fails, fix the format in `core/src/ReeSabers.cpp` only and update `kFormatVerifiedInGame`. If R3 fails, keep the message that a restart may be needed and look for a documented ReeSabers refresh path; do not fake one.
+- Nightly updater: with a CI nightly build installed and a newer nightly published, open the VTR menu; the version line says an update is ready; after restarting, the new commit shows and `Mods/VTR/backup/` holds the previous library. With "Nightly updates" off, nothing is downloaded.

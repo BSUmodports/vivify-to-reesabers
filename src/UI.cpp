@@ -36,6 +36,7 @@
 #include "VTR/Config.hpp"
 #include "VTR/Controller.hpp"
 #include "VTR/Preview.hpp"
+#include "VTR/UpdateCheck.hpp"
 #include "bsml/shared/BSML/MainThreadScheduler.hpp"
 #include "vtr/Paths.hpp"
 #include "bsml/shared/BSML-Lite.hpp"
@@ -274,6 +275,14 @@ void LeftViewController::DidActivate(bool firstActivation, bool, bool) {
       Config::Get().checkForUpdates = v;
       Config::Get().Save();
     }));
+    BSML::Lite::AddHoverHint(row(BSML::Lite::CreateToggle(parent, "Nightly updates", config.nightlyUpdates,
+                                                          [](bool v) {
+                                                            Config::Get().nightlyUpdates = v;
+                                                            Config::Get().Save();
+                                                          })),
+                             "Installs the newest nightly build of VTR by itself when you open this menu. It takes "
+                             "effect the next time Beat Saber starts. The previous version is kept in "
+                             "Mods/VTR/backup.");
     // Crash-recovery switches. VTR turns one off by itself if a conversion
     // crashed in that step; turn it back on here.
     BSML::Lite::AddHoverHint(
@@ -355,8 +364,8 @@ void MainViewController::DidActivate(bool firstActivation, bool, bool) {
     // 1. Version line, highest, outside the selection panel.
     auto* header = Group(BSML::Lite::CreateHorizontalLayoutGroup(root->get_transform()), 2.0f);
     header->set_childAlignment(TextAnchor::MiddleCenter);
-    SetHeight(header->get_gameObject(), 7);
-    gMain.version = Text(header->get_transform(), "VTR v" + Version(), 5, true, P - 24, 7);
+    SetHeight(header->get_gameObject(), 10);
+    gMain.version = Text(header->get_transform(), "VTR v" + Version(), 5, true, P - 24, 10);
     gMain.upgrade = BSML::Lite::CreateUIButton(header->get_transform(), "Upgrade", []() {
       auto const& u = Controller::Get().update;
       if (!u.releaseUrl.empty()) Application::OpenURL(u.releaseUrl);  // explicit click only; never auto-updates
@@ -419,7 +428,12 @@ void MainViewController::Refresh() {
   if (!gMain.version) return;
   auto& c = Controller::Get();
   bool update = c.update.available;
-  gMain.version->set_text("VTR v" + Version() + (update ? "  (v" + c.update.latestVersion + " available)" : ""));
+  std::string build = BuildCommit().empty() ? std::string() : " <size=70%>(" + BuildCommit().substr(0, 7) + ")</size>";
+  std::string line = "VTR v" + Version() + build + (update ? "  (v" + c.update.latestVersion + " available)" : "");
+  if (!c.nightly.message.empty())
+    line += "\n<size=60%><color=" + std::string(c.nightly.installed ? "#7fff7f>" : "#ffd060>") + c.nightly.message +
+            "</color></size>";
+  gMain.version->set_text(line);
   gMain.version->set_color(update ? kRed : kWhite);
   gMain.upgrade->get_gameObject()->SetActive(update);
 

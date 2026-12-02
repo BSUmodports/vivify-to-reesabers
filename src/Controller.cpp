@@ -130,6 +130,11 @@ void Controller::RefreshEnvironment() {
 }
 
 void Controller::CheckUpdates() {
+  if (Config::Get().nightlyUpdates && !nightly.installed)
+    RunNightlyUpdate([this](NightlyResult r) {
+      nightly = std::move(r);
+      Notify();
+    });
   if (!Config::Get().checkForUpdates || update.checked) return;
   CheckForUpdate([this](UpdateInfo info) {
     update = std::move(info);

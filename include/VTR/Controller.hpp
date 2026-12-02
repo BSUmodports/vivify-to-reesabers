@@ -77,6 +77,7 @@ class Controller {
   InstallState install;
   Progress progress;
   UpdateInfo update;
+  NightlyResult nightly;  // nightly auto-update outcome this session
   std::string status = "Looking for Vivify maps with custom sabers...";
   std::string previousCrash;  // "" when the last conversion finished
   int indexGeneration = 0;    // increases each time an index finishes

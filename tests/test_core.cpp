@@ -23,6 +23,8 @@
 #include "vtr/UnityBundle.hpp"
 #include "vtr/ReeSabers.hpp"
 #include "vtr/Render.hpp"
+#include "vtr/Update.hpp"
+#include <zlib.h>
 #include "vtr/Version.hpp"
 #include "vtr/Zip.hpp"
 
@@ -1216,6 +1218,72 @@ TEST(PreviewRenderer) {
   v.yawDegrees = 90;
   CHECK(render::Draw(r.preview, v).size() == img.size());
   CHECK(render::Draw({}, v).size() == img.size());  // nothing to draw: empty image, no crash
+}
+
+namespace {
+// A zip entry compressed with raw deflate, as `zip` and mod managers write them.
+std::string DeflateZip(std::vector<std::pair<std::string, std::string>> const& entries) {
+  auto u16 = [](std::string& s, uint32_t v) { s.push_back(char(v & 255)); s.push_back(char((v >> 8) & 255)); };
+  auto u32 = [&](std::string& s, uint32_t v) { u16(s, v & 0xFFFF); u16(s, v >> 16); };
+  std::string out, cd;
+  for (auto const& [name, data] : entries) {
+    std::string comp(compressBound(static_cast<uLong>(data.size())) + 64, '\0');
+    z_stream zs{};
+    deflateInit2(&zs, 9, Z_DEFLATED, -MAX_WBITS, 8, Z_DEFAULT_STRATEGY);
+    zs.next_in = reinterpret_cast<Bytef*>(const_cast<char*>(data.data()));
+    zs.avail_in = static_cast<uInt>(data.size());
+    zs.next_out = reinterpret_cast<Bytef*>(comp.data());
+    zs.avail_out = static_cast<uInt>(comp.size());
+    deflate(&zs, Z_FINISH);
+    comp.resize(zs.total_out);
+    deflateEnd(&zs);
+    uint32_t crc = hash::Crc32(data), off = static_cast<uint32_t>(out.size());
+    u32(out, 0x04034b50); u16(out, 20); u16(out, 0); u16(out, 8); u16(out, 0); u16(out, 0);
+    u32(out, crc); u32(out, comp.size()); u32(out, data.size()); u16(out, name.size()); u16(out, 0);
+    out += name + comp;
+    u32(cd, 0x02014b50); u16(cd, 20); u16(cd, 20); u16(cd, 0); u16(cd, 8); u16(cd, 0); u16(cd, 0);
+    u32(cd, crc); u32(cd, comp.size()); u32(cd, data.size()); u16(cd, name.size());
+    u16(cd, 0); u16(cd, 0); u16(cd, 0); u16(cd, 0); u32(cd, 0); u32(cd, off);
+    cd += name;
+  }
+  uint32_t at = static_cast<uint32_t>(out.size());
+  out += cd;
+  u32(out, 0x06054b50); u16(out, 0); u16(out, 0); u16(out, entries.size()); u16(out, entries.size());
+  u32(out, cd.size()); u32(out, at); u16(out, 0);
+  return out;
+}
+}  // namespace
+
+TEST(NightlyUpdateLogic) {
+  std::string err;
+  auto doc = json::Parse(R"({"format":"vtr-nightly/1","version":"0.1.0","commit":"abcdef1234","builtAt":200,
+    "qmod":"VTR.qmod","sha256":")" + std::string(64, 'a') + R"(","gameVersion":"1.40.8"})");
+  auto n = update::ParseNightlyInfo(*doc.value, err);
+  CHECK(n.has_value());
+  CHECK(update::ShouldInstall(*n, {"1111111", 100}));
+  CHECK(!update::ShouldInstall(*n, {"abcdef1234", 100}));  // same commit
+  CHECK(!update::ShouldInstall(*n, {"1111111", 300}));     // running build is newer
+  CHECK(!update::ShouldInstall(*n, {"", 0}));              // local build
+  CHECK(!update::ParseNightlyInfo(*json::Parse(R"({"format":"vtr-nightly/1"})").value, err));
+
+  CHECK(update::SatisfiesRange("6.4.3", "^6.4.2") && !update::SatisfiesRange("7.0.0", "^6.4.2"));
+  CHECK(update::SatisfiesRange("0.18.5", "^0.18.4") && !update::SatisfiesRange("0.19.0", "^0.18.4"));
+  CHECK(update::SatisfiesRange("1.0.0", ">=0.9.0") && update::SatisfiesRange("x", "*"));
+  CHECK(!update::SatisfiesRange("0.18.3", "^0.18.4"));
+
+  std::string modJson = R"({"id":"vtr","version":"0.1.0","packageVersion":"1.40.8_7379",
+    "dependencies":[{"id":"bsml","version":"^0.4.55"}],"lateModFiles":["libvtr.so"]})";
+  std::string elf = std::string("\x7f" "ELF", 4) + std::string(200, 'x');
+  auto good = update::InspectQmod(DeflateZip({{"mod.json", modJson}, {"libvtr.so", elf}}), "vtr", "1.40.8");
+  CHECK(good.ok && good.libraryName == "libvtr.so" && good.libraryBytes == elf && good.dependencies.size() == 1);
+  CHECK(!update::InspectQmod(DeflateZip({{"mod.json", modJson}, {"libvtr.so", elf}}), "vtr", "1.45.3").ok);
+  CHECK(!update::InspectQmod(DeflateZip({{"mod.json", modJson}, {"libvtr.so", elf}}), "vivify", "1.40.8").ok);
+  CHECK(!update::InspectQmod(DeflateZip({{"mod.json", modJson}}), "vtr", "1.40.8").ok);
+  CHECK(!update::InspectQmod(DeflateZip({{"mod.json", modJson}, {"libvtr.so", "not elf"}}), "vtr", "1.40.8").ok);
+  CHECK(!update::InspectQmod("garbage", "vtr", "1.40.8").ok);
+  // A real stored zip still reads, and ReadStored still refuses deflate.
+  CHECK(!zip::ReadStored(DeflateZip({{"a", "hello hello hello"}}), err));
+  CHECK(zip::ReadAny(DeflateZip({{"a", "hello hello hello"}}), err)->at("a") == "hello hello hello");
 }
 
 int main() {

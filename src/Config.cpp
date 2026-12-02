@@ -33,6 +33,8 @@ void Config::Load() {
   if (auto const* t = v.Find("convertTrails"); t && t->IsBool()) convertTrails = t->AsBool();
   if (auto const* tt = v.Find("trailTextures"); tt && tt->IsBool()) trailTextures = tt->AsBool();
   if (auto const* u = v.Find("checkForUpdates"); u && u->IsBool()) checkForUpdates = u->AsBool();
+  if (auto const* n = v.Find("nightlyUpdates"); n && n->IsBool()) nightlyUpdates = n->AsBool();
+  installedNightly = v.GetString("installedNightly").value_or("");
   if (auto const* t = v.Find("readTextures"); t && t->IsBool()) readTextures = t->AsBool();
   if (auto const* a = v.Find("readAnimations"); a && a->IsBool()) readAnimations = a->AsBool();
   if (auto const* c = v.Find("useReadableCopy"); c && c->IsBool()) useReadableCopy = c->AsBool();
@@ -52,6 +54,8 @@ void Config::Save() const {
   v.Set("convertTrails", convertTrails);
   v.Set("trailTextures", trailTextures);
   v.Set("checkForUpdates", checkForUpdates);
+  v.Set("nightlyUpdates", nightlyUpdates);
+  v.Set("installedNightly", installedNightly);
   v.Set("readTextures", readTextures);
   v.Set("readAnimations", readAnimations);
   v.Set("useReadableCopy", useReadableCopy);

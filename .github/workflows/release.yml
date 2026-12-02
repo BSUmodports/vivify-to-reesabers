@@ -84,8 +84,12 @@ jobs:
           cache: false
       - run: sudo apt-get update -q && sudo apt-get install -y -q ninja-build
       - name: Build (Release)
+        env:
+          VTR_BUILD_COMMIT: ${{ needs.prepare.outputs.sha }}
+          VTR_BUILD_CHANNEL: stable
         run: |
           set -o pipefail
+          export VTR_BUILD_TIME="$(date -u +%s)"
           BUILD_TYPE=RelWithDebInfo qpm s build 2>&1 | tee build.log
       - name: Package
         run: |
