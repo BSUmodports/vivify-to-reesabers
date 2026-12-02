@@ -158,7 +158,7 @@ Mapping Map(MaterialInfo const& m, Report& report, std::string const& subject) {
   // --- textures ---------------------------------------------------------------
   out.main = FirstTexture(m, {"_MainTex", "_BaseMap", "_MainTexture", "_Albedo"});
   if (!out.main && !m.mainTextureName.empty())  // sources from before 0.1.0 only carry the main texture
-    out.main = TextureSlot{"_MainTex", m.mainTextureName, m.mainTexturePng, m.mainTextureDownscaled};
+    out.main = TextureSlot{"_MainTex", m.mainTextureName, m.mainTexturePng, m.mainTextureDownscaled, 1, 1, 0, 0, ""};
   if (!out.main)
     for (auto const& t : m.textures)  // any other 2D texture the shader uses
       if (!t.name.empty() && !t.png.empty()) {

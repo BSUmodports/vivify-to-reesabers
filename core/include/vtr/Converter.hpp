@@ -19,6 +19,7 @@ struct ConvertOptions {
   std::string vtrVersion = "0.0.0";
   bool convertModels = true;  // 0.0.1
   bool convertTrails = true;  // 0.0.2
+  bool trailTextures = true;  // embed trail textures (off: plain trail in the saber colour)
 };
 
 enum class ConversionStatus { Success, PartialSuccess, Failed };

@@ -248,7 +248,7 @@ HandOutput BuildHand(std::string const& label, std::string const& presetName, st
   }
 
   if (options.convertTrails && trail != nullptr) {
-    auto converted = reesabers::ConvertTrail(*trail, report, trail->assignment.asset, &pkg);
+    auto converted = reesabers::ConvertTrail(*trail, report, trail->assignment.asset, &pkg, options.trailTextures);
     auto const* mat = converted.module.Find("Config")->Find("MaterialSettings");
     int blend = static_cast<int>(mat->Find("generalSettings")->GetNumber("blendingMode").value_or(0));
     out.outputMaterials.insert("trail-blend" + std::to_string(blend));

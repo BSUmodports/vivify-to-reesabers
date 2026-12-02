@@ -813,6 +813,26 @@ TEST(MeshesMarkedReadableInBundleCopy) {
   CHECK(unity::WriteArchiveFile(c, t.path / "streamed.vivify", err));
   auto mem = unity::WriteArchive(c);
   CHECK(paths::ReadFileBounded(t.path / "streamed.vivify", 1 << 26, err) == std::string(mem.begin(), mem.end()));
+  // The streamed copy is byte-identical to patching in memory and writing.
+  {
+    unity::Archive mem;
+    CHECK(unity::ReadArchive(t.path / "in.vivify", mem, err));
+    unity::MarkMeshesReadable(mem);
+    auto expect = unity::WriteArchive(mem);
+    float lastProgress = 0;
+    unity::CopyOptions po;
+    po.progress = [&](float f) { lastProgress = f; };
+    CHECK(unity::MakeReadableCopy(t.path / "in.vivify", t.path / "streamed2.vivify", po).ok);
+    CHECK(paths::ReadFileBounded(t.path / "streamed2.vivify", 1 << 26, err) == std::string(expect.begin(), expect.end()));
+    CHECK(lastProgress == 1.0f);
+    // Not enough memory: refused with a clear error, nothing written.
+    unity::CopyOptions tiny;
+    tiny.availableMemory = 1024;
+    auto refused = unity::MakeReadableCopy(t.path / "in.vivify", t.path / "refused.vivify", tiny);
+    CHECK(!refused.ok && refused.error.find("free memory") != std::string::npos);
+    CHECK(!fs::exists(t.path / "refused.vivify") && !fs::exists(t.path / "refused.vivify.part"));
+    CHECK(refused.memoryNeeded > 0 && refused.memoryNeeded < 2u * 1024 * 1024);  // serialized file + one block
+  }
   // PC bundles are retargeted to Android (BuildTarget 13); others untouched.
   {
     auto [pcFile, pcFlag] = SyntheticMeshFile(0);
@@ -1106,6 +1126,43 @@ TEST(SaberSource010RoundTrip) {
   index::MapEntry map;
   map.folderName = "f";
   CHECK(json::Write(Convert(map, s, {}).ToParityJson()) == json::Write(Convert(map, *back, {}).ToParityJson()));
+}
+
+TEST(TrailTextureChecks) {
+  // No alpha: alpha comes from brightness.
+  std::string noAlpha;
+  for (int i = 0; i < 16; i++) noAlpha += std::string{char(200), char(100), char(50), char(0)};
+  CHECK(png::PrepareTrailTexture(noAlpha) == png::TrailTextureFix::AlphaFromBrightness);
+  CHECK(static_cast<uint8_t>(noAlpha[3]) == 200);
+  // Black, or transparent and dark: would hide the trail.
+  std::string black(64, '\0');
+  CHECK(png::PrepareTrailTexture(black) == png::TrailTextureFix::Invisible);
+  std::string fine;
+  for (int i = 0; i < 16; i++) fine += std::string{char(255), char(255), char(255), char(255)};
+  CHECK(png::PrepareTrailTexture(fine) == png::TrailTextureFix::Unchanged);
+
+  // A texture left out with a note is reported as skipped, and the trail still converts.
+  TrailSource t = Trail();
+  t.material->mainTextureName = "dark";
+  t.material->textures.push_back({"_TrailTex", "dark", "", false, 1, 1, 0, 0,
+                                  "it is transparent or black, which would hide the trail in ReeSabers"});
+  Report r;
+  auto pkg = reesabers::NewPackage("P", "P", "d");
+  auto conv = reesabers::ConvertTrail(t, r, "t", &pkg);
+  bool skipped = false;
+  for (auto const& p : r.properties)
+    skipped |= p.property == "trail texture" && p.status == PropertyStatus::Skipped && p.detail.find("hide") != std::string::npos;
+  CHECK(skipped && pkg.textures.empty());
+  // Trail textures turned off.
+  TrailSource lit = Trail();
+  lit.material->mainTextureName = "g";
+  lit.material->mainTexturePng = kPng;
+  Report r2;
+  auto pkg2 = reesabers::NewPackage("P", "P", "d");
+  reesabers::ConvertTrail(lit, r2, "t", &pkg2, false);
+  CHECK(pkg2.textures.empty());
+  // Real exports carry four driver slots on a trail.
+  CHECK(conv.module.Find("Config")->Find("MaterialSettings")->Find("maskSettings")->Find("drivers")->AsArray().size() == 4);
 }
 
 int main() {

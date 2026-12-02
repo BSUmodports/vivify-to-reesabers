@@ -65,7 +65,7 @@ std::string AddTexture(Package& pkg, std::string const& name, std::string const&
 // reezonate.simple-trail module, recording the fate of every property. When
 // `pkg` is given and the trail material's texture was read, it is embedded.
 TrailConversion ConvertTrail(TrailSource const& trail, Report& report, std::string const& subject,
-                             Package* pkg = nullptr);
+                             Package* pkg = nullptr, bool useTexture = true);
 
 // ReeSabers 0.4 group: moves `children` together, positioned at `pivot`, and
 // spins them at `degreesPerSec` (RotationSpeed, omitted when all zero).

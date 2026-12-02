@@ -14,7 +14,10 @@
 #include "UnityEngine/RectOffset.hpp"
 #include "UnityEngine/RectTransform.hpp"
 #include "UnityEngine/Transform.hpp"
+#include "TMPro/TextOverflowModes.hpp"
+#include "UnityEngine/Rect.hpp"
 #include "UnityEngine/UI/Button.hpp"
+#include "UnityEngine/UI/ContentSizeFitter.hpp"
 #include "UnityEngine/UI/HorizontalLayoutGroup.hpp"
 #include "UnityEngine/UI/LayoutElement.hpp"
 #include "UnityEngine/UI/Toggle.hpp"
@@ -48,29 +51,68 @@ Color const kRed(1.0f, 0.35f, 0.35f, 1.0f);
 Color const kWhite(1, 1, 1, 1);
 Color const kDim(0.75f, 0.75f, 0.75f, 1.0f);
 
-HMUI::CurvedTextMeshPro* Text(BSML::Lite::TransformWrapper const& parent, std::string const& text, float size = 3.5f,
-                              bool bold = false) {
-  auto* t = BSML::Lite::CreateText(parent, text, bold ? TMPro::FontStyles::Bold : TMPro::FontStyles::Normal, size);
-  t->set_richText(true);
-  t->set_enableWordWrapping(true);
-  return t;
+UnityEngine::UI::LayoutElement* Layout(GameObject* go) {
+  auto* le = go->GetComponent<UnityEngine::UI::LayoutElement*>();
+  if (!le) le = go->AddComponent<UnityEngine::UI::LayoutElement*>();
+  return le;
 }
 
 void SetHeight(GameObject* go, float h, float w = -1) {
-  auto* le = go->GetComponent<UnityEngine::UI::LayoutElement*>();
-  if (!le) le = go->AddComponent<UnityEngine::UI::LayoutElement*>();
+  auto* le = Layout(go);
   le->set_preferredHeight(h);
-  if (w > 0) le->set_preferredWidth(w);
+  if (w > 0) {
+    le->set_preferredWidth(w);
+    le->set_minWidth(w);
+    le->set_flexibleWidth(0);
+  }
 }
 
+// A fixed width (preferred = min = w). The LayoutElement outranks the text's
+// own preferred width, so long text wraps instead of widening its panel.
+void SetWidth(GameObject* go, float w) {
+  auto* le = Layout(go);
+  le->set_preferredWidth(w);
+  le->set_minWidth(w);
+  le->set_flexibleWidth(0);
+}
+
+// Text that wraps inside `width`; with maxHeight > 0 it is also cut off with "..."
+// at that height so it can never push the controls below it out of the panel.
+HMUI::CurvedTextMeshPro* Text(BSML::Lite::TransformWrapper const& parent, std::string const& text, float size = 3.5f,
+                              bool bold = false, float width = 0, float maxHeight = 0) {
+  auto* t = BSML::Lite::CreateText(parent, text, bold ? TMPro::FontStyles::Bold : TMPro::FontStyles::Normal, size);
+  t->set_richText(true);
+  t->set_enableWordWrapping(true);
+  if (width > 0) SetWidth(t->get_gameObject(), width);
+  if (maxHeight > 0) {
+    Layout(t->get_gameObject())->set_preferredHeight(maxHeight);
+    t->set_overflowMode(TMPro::TextOverflowModes::Ellipsis);
+  }
+  return t;
+}
+
+// BSML layout groups come with a ContentSizeFitter set to preferred size, which
+// makes the group as wide as its widest unwrapped line. Turn that off and pin
+// the group to a fixed width instead.
 template <typename L>
-L* Group(L* g, float spacing = 1.0f) {
+L* Group(L* g, float spacing = 1.0f, float width = 0) {
   g->set_spacing(spacing);
   g->set_childForceExpandHeight(false);
   g->set_childForceExpandWidth(false);
   g->set_childControlHeight(true);
   g->set_childControlWidth(true);
+  if (width > 0) {
+    if (auto* fitter = g->get_gameObject()->template GetComponent<UnityEngine::UI::ContentSizeFitter*>())
+      fitter->set_horizontalFit(UnityEngine::UI::ContentSizeFitter::FitMode::Unconstrained);
+    SetWidth(g->get_gameObject(), width);
+  }
   return g;
+}
+
+// Usable inner width of a view controller's screen, in UI units.
+float InnerWidth(HMUI::ViewController* vc, float fallback) {
+  float w = vc->get_rectTransform()->get_rect().get_width();
+  return w > 10.0f ? w - 8.0f : fallback;
 }
 
 std::string Fmt(char const* f, double v) {
@@ -90,6 +132,7 @@ std::string Count(size_t n) {
 
 // --------------------------------------------------------------------------- left
 struct LeftWidgets {
+  float width = 60;
   GameObject* errorsHeader = nullptr;
   HMUI::CurvedTextMeshPro* errors = nullptr;
 } gLeft;
@@ -131,64 +174,79 @@ void LeftViewController::DidActivate(bool firstActivation, bool, bool) {
   if (firstActivation) {
     auto* container = BSML::Lite::CreateScrollableSettingsContainer(get_transform());
     auto parent = container->get_transform();
-    Text(parent, "Config", 5, true);
+    float const W = InnerWidth(this, 60.0f);
+    gLeft.width = W;
+    Text(parent, "Config", 5, true, W);
     auto& config = Config::Get();
+    // Settings rows are sized for the wider main screen; pin them to this panel.
+    auto row = [W](BSML::ToggleSetting* t) {
+      SetWidth(t->get_gameObject(), W);
+      return t->get_gameObject();
+    };
     BSML::Lite::AddHoverHint(
-        BSML::Lite::CreateToggle(parent, "Convert trails", config.convertTrails,
-                                 [](bool v) {
-                                   Config::Get().convertTrails = v;
-                                   Config::Get().Save();
-                                 })->get_gameObject(),
+        row(BSML::Lite::CreateToggle(parent, "Trails", config.convertTrails,
+                                     [](bool v) {
+                                       Config::Get().convertTrails = v;
+                                       Config::Get().Save();
+                                     })),
         "Also convert the map's saber trail (VTR 0.0.2). Models convert either way.");
     BSML::Lite::AddHoverHint(
-        BSML::Lite::CreateToggle(parent, "Show polygons (VTR fallback)", config.meshCountMode == MeshCountMode::Polygons,
-                                 [](bool v) {
-                                   Config::Get().meshCountMode = v ? MeshCountMode::Polygons : MeshCountMode::Triangles;
-                                   Config::Get().Save();
-                                   Controller::Get().Select(Controller::Get().selected);  // refresh panels
-                                 })->get_gameObject(),
+        row(BSML::Lite::CreateToggle(parent, "Trail texture", config.trailTextures,
+                                     [](bool v) {
+                                       Config::Get().trailTextures = v;
+                                       Config::Get().Save();
+                                     })),
+        "Use the map's trail texture. Turn off if a converted trail does not show up: the trail is then drawn plain "
+        "in your saber colour.");
+    BSML::Lite::AddHoverHint(
+        row(BSML::Lite::CreateToggle(parent, "Count polygons", config.meshCountMode == MeshCountMode::Polygons,
+                                     [](bool v) {
+                                       Config::Get().meshCountMode = v ? MeshCountMode::Polygons : MeshCountMode::Triangles;
+                                       Config::Get().Save();
+                                       Controller::Get().Select(Controller::Get().selected);  // refresh panels
+                                     })),
         "VTR's own setting: no Beat Saber mod setting for triangle vs polygon display was found to follow. Polygons "
         "merge coplanar triangle pairs into quads.");
-    BSML::Lite::CreateToggle(parent, "Check for VTR updates", config.checkForUpdates, [](bool v) {
+    row(BSML::Lite::CreateToggle(parent, "Update check", config.checkForUpdates, [](bool v) {
       Config::Get().checkForUpdates = v;
       Config::Get().Save();
-    });
+    }));
     // Crash-recovery switches. VTR turns one off by itself if a conversion
     // crashed in that step; turn it back on here.
     BSML::Lite::AddHoverHint(
-        BSML::Lite::CreateToggle(parent, "Read unreadable meshes", config.useReadableCopy,
-                                 [](bool v) {
-                                   Config::Get().useReadableCopy = v;
-                                   Config::Get().Save();
-                                 })->get_gameObject(),
+        row(BSML::Lite::CreateToggle(parent, "Read meshes", config.useReadableCopy,
+                                     [](bool v) {
+                                       Config::Get().useReadableCopy = v;
+                                       Config::Get().Save();
+                                     })),
         "Uses a temporary readable copy of the map's bundle so saber models can be read. Off: only meshes the map "
         "author made readable convert.");
-    BSML::Lite::AddHoverHint(BSML::Lite::CreateToggle(parent, "Read textures", config.readTextures,
-                                                      [](bool v) {
-                                                        Config::Get().readTextures = v;
-                                                        Config::Get().Save();
-                                                      })->get_gameObject(),
+    BSML::Lite::AddHoverHint(row(BSML::Lite::CreateToggle(parent, "Textures", config.readTextures,
+                                                          [](bool v) {
+                                                            Config::Get().readTextures = v;
+                                                            Config::Get().Save();
+                                                          })),
                              "Embed the map's saber and trail textures in the preset.");
-    BSML::Lite::AddHoverHint(BSML::Lite::CreateToggle(parent, "Read animations", config.readAnimations,
-                                                      [](bool v) {
-                                                        Config::Get().readAnimations = v;
-                                                        Config::Get().Save();
-                                                      })->get_gameObject(),
+    BSML::Lite::AddHoverHint(row(BSML::Lite::CreateToggle(parent, "Animations", config.readAnimations,
+                                                          [](bool v) {
+                                                            Config::Get().readAnimations = v;
+                                                            Config::Get().Save();
+                                                          })),
                              "Sample the saber's animations so spins, pulses, colour loops and texture scrolls "
                              "can be converted.");
-    BSML::Lite::CreateToggle(parent, "Show 3D preview", config.showPreview, [](bool v) {
+    row(BSML::Lite::CreateToggle(parent, "3D preview", config.showPreview, [](bool v) {
       Config::Get().showPreview = v;
       Config::Get().Save();
-    });
+    }));
 
-    Text(parent, "Export Settings", 5, true);
+    Text(parent, "Export Settings", 5, true, W);
     Text(parent,
          "<color=#bbbbbb>Color and Original export arrive in VTR 0.4.0. Until then, use Try On in the Output panel to "
          "install a converted preset into ReeSabers.</color>",
-         3);
+         3, false, W);
 
-    gLeft.errorsHeader = Text(parent, "Errors", 5, true)->get_gameObject();
-    gLeft.errors = Text(parent, "", 3);
+    gLeft.errorsHeader = Text(parent, "Errors", 5, true, W)->get_gameObject();
+    gLeft.errors = Text(parent, "", 3, false, W);
     Controller::Get().Subscribe(this, [this]() { Refresh(); });
   }
   Refresh();
@@ -208,8 +266,8 @@ void LeftViewController::Refresh() {
   size_t shown = 0;
   for (auto const& p : problems) {
     if (p.severity == vtr::Severity::Info) continue;
-    if (++shown > 30) {
-      text += "... and " + std::to_string(problems.size() - 30) + " more (see VTR's log)\n";
+    if (++shown > 8) {
+      text += "... and " + std::to_string(problems.size() - 8) + " more (see VTR's log)\n";
       break;
     }
     bool error = p.severity == vtr::Severity::Error;
@@ -222,7 +280,10 @@ void LeftViewController::Refresh() {
 // =========================================================================== Main
 void MainViewController::DidActivate(bool firstActivation, bool, bool) {
   if (firstActivation) {
-    auto* root = Group(BSML::Lite::CreateVerticalLayoutGroup(get_transform()), 1.0f);
+    float const W = InnerWidth(this, 100.0f);
+    float const P = std::min(92.0f, W);  // selection panel width
+    auto* root = Group(BSML::Lite::CreateVerticalLayoutGroup(get_transform()), 1.0f, W);
+    root->set_childAlignment(TextAnchor::UpperCenter);
     auto rootRect = root->get_rectTransform();
     rootRect->set_anchorMin(Vector2(0, 0));
     rootRect->set_anchorMax(Vector2(1, 1));
@@ -232,7 +293,7 @@ void MainViewController::DidActivate(bool firstActivation, bool, bool) {
     auto* header = Group(BSML::Lite::CreateHorizontalLayoutGroup(root->get_transform()), 2.0f);
     header->set_childAlignment(TextAnchor::MiddleCenter);
     SetHeight(header->get_gameObject(), 7);
-    gMain.version = Text(header->get_transform(), "VTR v" + Version(), 5, true);
+    gMain.version = Text(header->get_transform(), "VTR v" + Version(), 5, true, P - 24, 7);
     gMain.upgrade = BSML::Lite::CreateUIButton(header->get_transform(), "Upgrade", []() {
       auto const& u = Controller::Get().update;
       if (!u.releaseUrl.empty()) Application::OpenURL(u.releaseUrl);  // explicit click only; never auto-updates
@@ -245,7 +306,7 @@ void MainViewController::DidActivate(bool firstActivation, bool, bool) {
     barHolder->set_childAlignment(TextAnchor::MiddleCenter);
     SetHeight(barHolder->get_gameObject(), 9);
     barHolder->get_transform()->set_localEulerAngles(Vector3(kProgressBarPitchDegrees, 0, 0));
-    gMain.progressLabel = Text(barHolder->get_transform(), "Idle", 3);
+    gMain.progressLabel = Text(barHolder->get_transform(), "Idle", 3, false, P, 4.5f);
     gMain.progressLabel->set_alignment(TMPro::TextAlignmentOptions::Center);
     auto* white = BSML::Utilities::ImageResources::GetWhitePixel();
     auto* track = BSML::Lite::CreateImage(barHolder->get_transform(), white);
@@ -261,12 +322,12 @@ void MainViewController::DidActivate(bool firstActivation, bool, bool) {
     gMain.progressFill->set_anchoredPosition(Vector2(0, 0));
 
     // 3. The selection panel.
-    auto* panel = Group(BSML::Lite::CreateVerticalLayoutGroup(root->get_transform()), 1.0f);
+    auto* panel = Group(BSML::Lite::CreateVerticalLayoutGroup(root->get_transform()), 1.0f, P);
     panel->set_padding(RectOffset::New_ctor(2, 2, 2, 2));
     panel->get_gameObject()->AddComponent<BSML::Backgroundable*>()->ApplyBackground("round-rect-panel");
-    SetHeight(panel->get_gameObject(), 52, 92);
-    gMain.selection = Text(panel->get_transform(), "No map selected", 3.2f);
-    gMain.list = BSML::Lite::CreateScrollableList(panel->get_transform(), Vector2(88, 36), [](int i) {
+    SetHeight(panel->get_gameObject(), 52, P);
+    gMain.selection = Text(panel->get_transform(), "No map selected", 3.2f, false, P - 4, 8);
+    gMain.list = BSML::Lite::CreateScrollableList(panel->get_transform(), Vector2(P - 4, 34), [](int i) {
       Controller::Get().Select(i);
     });
     auto* buttons = Group(BSML::Lite::CreateHorizontalLayoutGroup(panel->get_transform()), 3.0f);
@@ -278,7 +339,7 @@ void MainViewController::DidActivate(bool firstActivation, bool, bool) {
                                                []() { Controller::Get().StartConvert(); });
 
     // 4. Installed Vivify-Quest version, below the panel.
-    gMain.vivify = Text(root->get_transform(), "", 3);
+    gMain.vivify = Text(root->get_transform(), "", 3, false, W, 8);
     gMain.vivify->set_alignment(TMPro::TextAlignmentOptions::Center);
 
     Controller::Get().Subscribe(this, [this]() { Refresh(); });
@@ -353,33 +414,39 @@ void MainViewController::Refresh() {
 // =========================================================================== Right
 void RightViewController::DidActivate(bool firstActivation, bool, bool) {
   if (firstActivation) {
-    auto* root = Group(BSML::Lite::CreateVerticalLayoutGroup(get_transform()), 1.0f);
+    // Fixed width and bounded text heights: long messages wrap and are cut
+    // with "..." instead of stretching the panel, and Try On sits right under
+    // the preview so no amount of text can push it out of reach.
+    float const W = InnerWidth(this, 60.0f);
+    float const T = W - 6.0f;  // text width inside the padding
+    auto* root = Group(BSML::Lite::CreateVerticalLayoutGroup(get_transform()), 0.8f, W);
+    root->set_childAlignment(TextAnchor::UpperCenter);
     root->set_padding(RectOffset::New_ctor(3, 3, 2, 2));
     root->get_gameObject()->AddComponent<BSML::Backgroundable*>()->ApplyBackground("round-rect-panel");
-    Text(root->get_transform(), "Output", 5, true);
-    auto* area = Group(BSML::Lite::CreateVerticalLayoutGroup(root->get_transform()));
+    Text(root->get_transform(), "Output", 5, true, T, 6);
+    auto* area = Group(BSML::Lite::CreateVerticalLayoutGroup(root->get_transform()), 1.0f, T);
     area->set_childAlignment(TextAnchor::MiddleCenter);
-    SetHeight(area->get_gameObject(), 30);
+    SetHeight(area->get_gameObject(), 26);
     gRight.previewAnchor = area->get_transform();
-    gRight.placeholder = Text(area->get_transform(), "<color=#aaaaaa>No converted saber yet</color>", 3.2f);
+    gRight.placeholder = Text(area->get_transform(), "<color=#aaaaaa>No converted saber yet</color>", 3.2f, false, T, 12);
     gRight.placeholder->set_alignment(TMPro::TextAlignmentOptions::Center);
-    gRight.shaders = Text(root->get_transform(), "", 3.2f);
-    gRight.mesh = Text(root->get_transform(), "", 3.2f);
-    gRight.materials = Text(root->get_transform(), "", 3.2f);
-    gRight.animations = Text(root->get_transform(), "", 3.2f);
-    BSML::Lite::AddHoverHint(gRight.animations->get_gameObject(),
-                             "ReeSabers has no keyframe animation. Steady spins, scale and colour loops and texture "
-                             "scrolls are converted; other movement is listed under the warnings.");
-    gRight.fps = Text(root->get_transform(), "", 3.2f);
-    BSML::Lite::AddHoverHint(gRight.fps->get_gameObject(),
-                             "An estimate, not a measurement: Quest 2 at 90 Hz, ~1.2M triangles per frame, 0.02 ms "
-                             "per draw, 0.12 ms per trail, 9 ms for the rest of the map. Both hands counted.");
-    gRight.warnings = Text(root->get_transform(), "", 2.8f);
-    gRight.status = Text(root->get_transform(), "", 2.8f);
     gRight.tryOn = BSML::Lite::CreateUIButton(root->get_transform(), "Try On", []() { Controller::Get().StartTryOn(); });
     BSML::Lite::AddHoverHint(gRight.tryOn->get_gameObject(),
                              "Installs the converted preset into ReeSabers (never overwrites presets VTR did not make). "
                              "Your current saber is not changed.");
+    gRight.shaders = Text(root->get_transform(), "", 3.0f, false, T, 4);
+    gRight.mesh = Text(root->get_transform(), "", 3.0f, false, T, 4);
+    gRight.materials = Text(root->get_transform(), "", 3.0f, false, T, 4);
+    gRight.animations = Text(root->get_transform(), "", 3.0f, false, T, 4);
+    BSML::Lite::AddHoverHint(gRight.animations->get_gameObject(),
+                             "ReeSabers has no keyframe animation. Steady spins, scale and colour loops and texture "
+                             "scrolls are converted; other movement is listed under the warnings.");
+    gRight.fps = Text(root->get_transform(), "", 3.0f, false, T, 8);
+    BSML::Lite::AddHoverHint(gRight.fps->get_gameObject(),
+                             "An estimate, not a measurement: Quest 2 at 90 Hz, ~1.2M triangles per frame, 0.02 ms "
+                             "per draw, 0.12 ms per trail, 9 ms for the rest of the map. Both hands counted.");
+    gRight.warnings = Text(root->get_transform(), "", 2.6f, false, T, 12);
+    gRight.status = Text(root->get_transform(), "", 2.6f, false, T, 10);
     Controller::Get().Subscribe(this, [this]() { Refresh(); });
   }
   Preview::SetVisible(true);
@@ -438,9 +505,9 @@ void RightViewController::Refresh() {
   else
     gRight.animations->set_text(r ? "Animations: none found" : "Animations: N/A");
   if (m.fps)
-    gRight.fps->set_text("Est. FPS impact: ~" + Fmt("%.2f", m.fps->costMs) + " ms/frame (" +
-                         Fmt("%.1f", m.fps->budgetPercent) + "% of 90 Hz), est. " + Fmt("%.0f", m.fps->estimatedFps) +
-                         " FPS <color=#aaaaaa>(estimate)</color>");
+    gRight.fps->set_text("Est. FPS: ~" + Fmt("%.0f", m.fps->estimatedFps) + " <color=#aaaaaa>(+" +
+                         Fmt("%.2f", m.fps->costMs) + " ms, " + Fmt("%.1f", m.fps->budgetPercent) +
+                         "% of 90 Hz; estimate)</color>");
   else
     gRight.fps->set_text("Est. FPS impact: N/A");
 
@@ -453,7 +520,7 @@ void RightViewController::Refresh() {
            std::to_string(unsupported) + " unsupported</color>";
     size_t lines = 0;
     for (auto const& p : r->report.properties) {
-      if (p.status == vtr::PropertyStatus::Converted || lines >= 4) continue;
+      if (p.status == vtr::PropertyStatus::Converted || lines >= 3) continue;
       warn += "\n- " + p.feature + " " + p.property + ": " + vtr::ToString(p.status);
       lines++;
     }

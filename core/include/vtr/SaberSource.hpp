@@ -44,6 +44,7 @@ struct TextureSlot {
   std::string png;
   bool downscaled = false;
   float scaleX = 1, scaleY = 1, offsetX = 0, offsetY = 0;  // material tiling/offset
+  std::string note;  // why the pixels were changed or left out ("" = as in the map)
 };
 
 struct MaterialInfo {

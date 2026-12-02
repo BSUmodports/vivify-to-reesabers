@@ -78,4 +78,21 @@ bool Downscale(uint32_t width, uint32_t height, uint8_t const* rgba, uint32_t ma
   return true;
 }
 
+TrailTextureFix PrepareTrailTexture(std::string& rgba) {
+  size_t const n = rgba.size() / 4;
+  if (n == 0) return TrailTextureFix::Invisible;
+  auto px = [&](size_t i, int c) { return static_cast<unsigned>(static_cast<uint8_t>(rgba[i * 4 + c])); };
+  unsigned maxAlpha = 0;
+  for (size_t i = 0; i < n; i++) maxAlpha = std::max(maxAlpha, px(i, 3));
+  TrailTextureFix fix = TrailTextureFix::Unchanged;
+  if (maxAlpha < 16) {
+    for (size_t i = 0; i < n; i++) rgba[i * 4 + 3] = static_cast<char>(std::max({px(i, 0), px(i, 1), px(i, 2)}));
+    fix = TrailTextureFix::AlphaFromBrightness;
+  }
+  double visible = 0;
+  for (size_t i = 0; i < n; i++) visible += std::max({px(i, 0), px(i, 1), px(i, 2)}) / 255.0 * px(i, 3) / 255.0;
+  if (visible / static_cast<double>(n) < 0.02) return TrailTextureFix::Invisible;
+  return fix;
+}
+
 }  // namespace vtr::png

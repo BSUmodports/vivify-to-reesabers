@@ -202,6 +202,7 @@ json::Value MaterialJson(MaterialInfo const& m) {
     to.Set("name", t.name);
     to.Set("png", t.png.empty() ? json::Value() : json::Value(hash::Base64Encode(t.png)));
     to.Set("downscaled", t.downscaled);
+    if (!t.note.empty()) to.Set("note", t.note);
     to.Set("tiling", json::Value(json::Array{t.scaleX, t.scaleY, t.offsetX, t.offsetY}));
     textures.Push(std::move(to));
   }
@@ -238,6 +239,7 @@ MaterialInfo MaterialFrom(json::Value const& v) {
       slot.name = x.GetString("name").value_or("");
       if (auto png = x.GetString("png")) slot.png = hash::Base64Decode(*png).value_or("");
       if (auto const* d = x.Find("downscaled")) slot.downscaled = d->AsBool();
+      slot.note = x.GetString("note").value_or("");
       if (auto tiling = ArrFrom<4>(x.Find("tiling"))) {
         slot.scaleX = (*tiling)[0];
         slot.scaleY = (*tiling)[1];

@@ -112,7 +112,8 @@ std::string NodePath(UnityEngine::Transform* node, UnityEngine::Transform* root)
 constexpr uint32_t kMaxTextureSize = 1024;
 constexpr int64_t kMaxTexturePixels = 4096ll * 4096ll;
 
-std::string TextureToPng(UnityEngine::Texture* tex, bool& downscaled, std::string& why) {
+std::string TextureToPng(UnityEngine::Texture* tex, bool& downscaled, std::string& why,
+                         std::string* trailNote = nullptr) {
   downscaled = false;
   auto t2d = il2cpp_utils::try_cast<UnityEngine::Texture2D>(tex);
   if (!t2d) {
@@ -172,6 +173,19 @@ std::string TextureToPng(UnityEngine::Texture* tex, bool& downscaled, std::strin
     rgba.swap(small);
     downscaled = true;
   }
+  if (trailNote != nullptr) {
+    switch (vtr::png::PrepareTrailTexture(rgba)) {
+      case vtr::png::TrailTextureFix::Invisible:
+        *trailNote = "it is transparent or black, which would hide the trail in ReeSabers";
+        why = *trailNote;
+        return {};
+      case vtr::png::TrailTextureFix::AlphaFromBrightness:
+        *trailNote = "it had no alpha, so alpha was taken from brightness";
+        break;
+      case vtr::png::TrailTextureFix::Unchanged:
+        break;
+    }
+  }
   return vtr::png::EncodeRgba(ow, oh, reinterpret_cast<uint8_t const*>(rgba.data()));
 }
 
@@ -187,7 +201,7 @@ bool WantsPixels(std::string const& property) {
 
 // Reads every property the material's shader declares (0.1.0), plus pixels of
 // the textures that have a ReeSabers slot. Never runs the shader.
-vtr::MaterialInfo ReadMaterial(UnityEngine::Material* material) {
+vtr::MaterialInfo ReadMaterial(UnityEngine::Material* material, bool forTrail = false) {
   vtr::MaterialInfo info;
   info.name = static_cast<std::string>(material->get_name());
   info.renderQueue = material->get_renderQueue();
@@ -237,7 +251,7 @@ vtr::MaterialInfo ReadMaterial(UnityEngine::Material* material) {
             if (readPixels && want) {
               Trace::Step("texture " + slot.name + " (" + name + " of material " + info.name + ")");
               std::string why;
-              slot.png = TextureToPng(tex.unsafePtr(), slot.downscaled, why);
+              slot.png = TextureToPng(tex.unsafePtr(), slot.downscaled, why, forTrail ? &slot.note : nullptr);
               if (slot.png.empty()) Log.info("texture {} not read: {}", slot.name, why);
               havePixels |= !slot.png.empty();
             }
@@ -255,7 +269,7 @@ vtr::MaterialInfo ReadMaterial(UnityEngine::Material* material) {
   vtr::TextureSlot const* main = info.Texture("_MainTex");
   if (main == nullptr || main->name.empty())
     for (auto const& t : info.textures)
-      if (!t.png.empty()) {
+      if (!t.png.empty() || !t.note.empty()) {
         main = &t;
         break;
       }
@@ -434,7 +448,7 @@ std::optional<vtr::TrailSource> ExtractTrail(UnityEngine::AssetBundle* bundle, v
   auto* material = asset ? il2cpp_utils::try_cast<UnityEngine::Material>(asset.unsafePtr()).value_or(nullptr) : nullptr;
   if (material != nullptr) {
     trail.materialFound = true;
-    trail.material = ReadMaterial(material);
+    trail.material = ReadMaterial(material, true);
   }
   return trail;
 }
