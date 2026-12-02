@@ -83,6 +83,7 @@
   ],
   "index": {
     "eligible": true,
-    "sabers": 2
+    "sabers": 2,
+    "bundle": "quest-bundle"
   }
 }

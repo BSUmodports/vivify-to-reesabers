@@ -564,6 +564,8 @@ struct SerializedFile {
   bool parsed = false;
   bool typeTree = false;
   bool bigEndian = false;
+  size_t platformOffset = 0;  // m_TargetPlatform, relative to the node
+  int32_t platform = -1;
   std::vector<SerializedType> types;
   std::vector<ObjectEntry> objects;
 };
@@ -589,8 +591,9 @@ SerializedFile ParseSerialized(uint8_t const* data, size_t size) {
     return f;  // e.g. a .resS payload node
   r.big(bigEndian);
   f.bigEndian = bigEndian;
-  r.cstr(64);       // unity version
-  r.skip(4);        // target platform
+  r.cstr(64);  // unity version
+  f.platformOffset = r.pos();
+  f.platform = static_cast<int32_t>(r.u32());
   f.typeTree = version >= 13 ? r.u8() != 0 : true;
   uint32_t typeCount = r.u32();
   if (!r.ok() || typeCount > 100000) return f;
@@ -880,11 +883,48 @@ BundleSummary MarkMeshesReadable(Archive& archive) {
   return s;
 }
 
-BundleSummary MakeReadableCopy(std::filesystem::path const& source, std::filesystem::path const& dest) {
+std::string BuildTargetName(int32_t target) {
+  switch (target) {
+    case 2: return "StandaloneOSX";
+    case 5: return "StandaloneWindows";
+    case 9: return "iOS";
+    case 13: return "Android";
+    case 19: return "StandaloneWindows64";
+    case 20: return "WebGL";
+    case 24: return "StandaloneLinux64";
+    default: return "BuildTarget " + std::to_string(target);
+  }
+}
+
+void RetargetToAndroid(Archive& archive, BundleSummary& summary) {
+  for (auto const& node : archive.nodes) {
+    uint8_t* base = archive.data.data() + node.offset;
+    SerializedFile f = ParseSerialized(base, static_cast<size_t>(node.size));
+    if (!f.parsed || f.platformOffset + 4 > node.size) continue;
+    if (summary.sourcePlatform < 0) summary.sourcePlatform = f.platform;
+    if (f.platform == kBuildTargetAndroid) continue;
+    uint32_t v = static_cast<uint32_t>(kBuildTargetAndroid);
+    for (int i = 0; i < 4; i++)
+      base[f.platformOffset + i] = static_cast<uint8_t>(f.bigEndian ? v >> (8 * (3 - i)) : v >> (8 * i));
+    summary.retargeted++;
+  }
+}
+
+BundleSummary MakeReadableCopy(std::filesystem::path const& source, std::filesystem::path const& dest,
+                               CopyOptions const& options) {
   BundleSummary s;
   Archive a;
   if (!ReadArchive(source, a, s.error)) return s;
-  s = MarkMeshesReadable(a);
+  BundleSummary platform;
+  if (options.retargetToAndroid) RetargetToAndroid(a, platform);
+  if (options.markReadable) {
+    s = MarkMeshesReadable(a);
+  } else {
+    s.ok = true;
+    s.unityVersion = a.unityVersion;
+  }
+  s.sourcePlatform = platform.sourcePlatform;
+  s.retargeted = platform.retargeted;
   if (!WriteArchiveFile(a, dest, s.error)) s.ok = false;
   return s;
 }

@@ -313,8 +313,20 @@ void MainViewController::Refresh() {
     gMain.list->data->Clear();
     if (c.index)
       for (auto const& m : c.index->maps) {
-        std::string sub = m.eligible ? "<color=#7fff7f>Custom saber</color>"
-                                     : "<color=#aaaaaa>" + m.ineligibleReason + "</color>";
+        std::string sub;
+        if (m.eligible) {
+          auto best = m.bundles.Best();
+          char const* from = "";
+          switch (best->origin) {
+            case vtr::index::BundleOrigin::Android: from = "Quest bundle"; break;
+            case vtr::index::BundleOrigin::VivifyConverted: from = "Vivify-converted bundle"; break;
+            case vtr::index::BundleOrigin::Unnamed: from = "unnamed bundle"; break;
+            case vtr::index::BundleOrigin::Pc: from = "PC bundle (not converted yet)"; break;
+          }
+          sub = std::string("<color=#7fff7f>Custom saber</color> <color=#aaaaaa>from ") + from + "</color>";
+        } else {
+          sub = "<color=#aaaaaa>" + m.ineligibleReason + "</color>";
+        }
         gMain.list->data->Add(BSML::CustomCellInfo::construct(m.DisplayName(), sub));
       }
     gMain.list->tableView->ReloadData();

@@ -11,6 +11,9 @@
 * Added: animations. Steady spins, pulsing scale, colour loops and scrolling textures convert; other movement is listed as unsupported and the rest of the saber still converts
 * Added: Output panel shows materials, textures and how many animations converted; the 3D preview shows each part's colour
 * Added: "Read animations" switch in Config (turned off automatically if sampling ever crashes)
+* Added: maps no longer need to be converted first. VTR converts from the original PC bundle too (it makes its own private Quest-loadable copy), and from Quest bundles made by the Vivify Quest converter app, Vivify's on-device cache (new and old layouts) or any bundle file with an unusual name
+* Added: PC textures (BC/DXT compressed) are decoded so they still show up
+* Added: the map list says which bundle each map will be converted from
 
 ## Unreleased (0.0.2 fixes)
 

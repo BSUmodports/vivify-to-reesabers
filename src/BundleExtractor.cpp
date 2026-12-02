@@ -4,6 +4,7 @@
 #include <array>
 #include <cctype>
 #include <cmath>
+#include <cstring>
 
 #include "UnityEngine/AssetBundle.hpp"
 #include "UnityEngine/Color.hpp"
@@ -30,6 +31,7 @@
 #include "VTR/Trace.hpp"
 #include "beatsaber-hook/shared/utils/il2cpp-utils.hpp"
 #include "vtr/Png.hpp"
+#include "vtr/TextureDecode.hpp"
 
 namespace VTR {
 
@@ -127,22 +129,43 @@ std::string TextureToPng(UnityEngine::Texture* tex, bool& downscaled, std::strin
     why = "texture size " + std::to_string(w) + "x" + std::to_string(h) + " is out of range";
     return {};
   }
-  auto pixels = texture->GetPixels32(0);
-  if (!pixels || pixels.size() != static_cast<size_t>(w) * static_cast<size_t>(h)) {
-    why = "Unity returned no pixels for this texture format";
-    return {};
-  }
   // Unity rows run bottom to top; PNG rows top to bottom.
   std::string rgba(static_cast<size_t>(w) * h * 4, '\0');
-  for (int y = 0; y < h; y++)
-    for (int x = 0; x < w; x++) {
-      auto const& c = pixels[static_cast<size_t>(y) * w + x];
-      size_t o = (static_cast<size_t>(h - 1 - y) * w + x) * 4;
-      rgba[o] = static_cast<char>(c.r);
-      rgba[o + 1] = static_cast<char>(c.g);
-      rgba[o + 2] = static_cast<char>(c.b);
-      rgba[o + 3] = static_cast<char>(c.a);
+  auto const bc = vtr::texdecode::FromUnityTextureFormat(texture->get_format().value__);
+  if (bc != vtr::texdecode::Format::Unsupported) {
+    // PC block-compressed formats (BC1/3/4/5/6H/7) from PC bundles: decode the
+    // raw blocks of the top mip on the CPU (Quest GPUs cannot sample them).
+    auto raw = texture->GetRawTextureData();
+    std::vector<uint8_t> decoded;
+    if (!raw || !vtr::texdecode::DecodeToRgba32(bc, reinterpret_cast<uint8_t const*>(raw.begin()), raw.size(), w, h, 1,
+                                                decoded) ||
+        decoded.size() < static_cast<size_t>(w) * h * 4) {
+      why = std::string(vtr::texdecode::FormatName(bc)) + " data could not be decoded";
+      return {};
     }
+    if (vtr::texdecode::IsAllZero(reinterpret_cast<uint8_t const*>(raw.begin()), raw.size())) {
+      why = "texture data is empty (not readable in this bundle)";
+      return {};
+    }
+    for (int y = 0; y < h; y++)
+      std::memcpy(rgba.data() + static_cast<size_t>(h - 1 - y) * w * 4, decoded.data() + static_cast<size_t>(y) * w * 4,
+                  static_cast<size_t>(w) * 4);
+  } else {
+    auto pixels = texture->GetPixels32(0);
+    if (!pixels || pixels.size() != static_cast<size_t>(w) * static_cast<size_t>(h)) {
+      why = "Unity returned no pixels for this texture format";
+      return {};
+    }
+    for (int y = 0; y < h; y++)
+      for (int x = 0; x < w; x++) {
+        auto const& c = pixels[static_cast<size_t>(y) * w + x];
+        size_t o = (static_cast<size_t>(h - 1 - y) * w + x) * 4;
+        rgba[o] = static_cast<char>(c.r);
+        rgba[o + 1] = static_cast<char>(c.g);
+        rgba[o + 2] = static_cast<char>(c.b);
+        rgba[o + 3] = static_cast<char>(c.a);
+      }
+  }
   uint32_t ow = static_cast<uint32_t>(w), oh = static_cast<uint32_t>(h);
   std::string small;
   if (vtr::png::Downscale(ow, oh, reinterpret_cast<uint8_t const*>(rgba.data()), kMaxTextureSize, ow, oh, small)) {

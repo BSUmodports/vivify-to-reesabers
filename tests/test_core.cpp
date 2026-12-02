@@ -264,10 +264,11 @@ TEST(IndexV2CustomEventsAndV4Info) {
   CHECK(e.songName == "V4 Song" && e.mapper == "M4");
   CHECK(e.sabers.size() == 1 && e.sabers[0].hand == index::Hand::Right && e.sabers[0].asset == "assets/b.prefab");
   CHECK(!e.eligible);  // no bundle on disk
-  CHECK(e.ineligibleReason == "No Quest bundle found");
+  CHECK(e.ineligibleReason == "No asset bundle found");
+  // A PC-only map is now convertible: VTR retargets a private copy.
   WriteText(map / "bundleWindows2021.vivify", "UnityFS");
   e = index::IndexMapFolder(map, o);
-  CHECK(e.ineligibleReason.find("PC bundle") != std::string::npos);
+  CHECK(e.eligible && e.bundles.Best()->origin == index::BundleOrigin::Pc);
 }
 
 TEST(IndexConvertedBundleAndFiltering) {
@@ -301,6 +302,53 @@ TEST(IndexConvertedBundleAndFiltering) {
   bool sawPathWarning = false;
   for (auto const& d : r.maps[1].report.diagnostics) sawPathWarning |= d.code == "index.path";
   CHECK(sawPathWarning);
+}
+
+TEST(IndexFindsBundlesByContent) {
+  TempDir t;
+  fs::path root = t.path / "levels";
+  fs::path conv = t.path / "ConvertedBundles";
+  auto mapWith = [&](std::string const& name) {
+    fs::path m = root / name;
+    WriteText(m / "Info.dat", kInfoV2);
+    WriteText(m / "ExpertPlus.dat", kDiffV3);
+    return m;
+  };
+  index::Options o;
+  o.convertedRoot = conv;
+  // Converter output under its own name beats a PC bundle; non-bundles with a
+  // .vivify name and known non-bundle extensions are ignored.
+  fs::path a = mapWith("a");
+  WriteText(a / "bundleWindows2019.vivify", "UnityFS");
+  WriteText(a / "bundleWindows2021.vivify", "UnityFS");
+  WriteText(a / "MyMap_Android.vivify", "UnityFS");
+  WriteText(a / "notes.vivify", "hello");
+  WriteText(a / "cover.png", "UnityFS");
+  auto ea = index::IndexMapFolder(a, o);
+  CHECK(ea.bundles.Best()->origin == index::BundleOrigin::Android);
+  CHECK(ea.bundles.android->filename() == "MyMap_Android.vivify");
+  CHECK(ea.bundles.windows.size() == 2 && ea.bundles.windows[0].filename() == "bundleWindows2021.vivify");
+  CHECK(ea.bundles.unnamed.empty());
+  // An unknown-name bundle is used before the PC bundle.
+  fs::path b = mapWith("b");
+  WriteText(b / "bundleWindows2021.vivify", "UnityFS");
+  WriteText(b / "saberstuff", "UnityFS");
+  auto eb = index::IndexMapFolder(b, o);
+  CHECK(eb.bundles.Best()->origin == index::BundleOrigin::Unnamed && eb.bundles.Best()->path.filename() == "saberstuff");
+  // Vivify's older flat cache layout, and a replay build only as a last resort.
+  fs::path c = mapWith("c (Song - X)");
+  std::string pc = index::ConvertedPrefix("c (Song - X)");
+  WriteText(conv / (pc + "_00000000000000aa.vivify"), "UnityFS");
+  auto ec = index::IndexMapFolder(c, o);
+  CHECK(ec.bundles.Best()->origin == index::BundleOrigin::VivifyConverted);
+  CHECK(ec.bundles.converted->filename() == pc + "_00000000000000aa.vivify");
+  fs::path d = mapWith("d");
+  WriteText(conv / "d" / "d_00000000000000bb_replay.vivify", "UnityFS");
+  auto ed = index::IndexMapFolder(d, o);
+  CHECK(ed.bundles.converted && ed.bundles.converted->filename() == "d_00000000000000bb_replay.vivify");
+  WriteText(conv / "d" / "d_00000000000000bb.vivify", "UnityFS");
+  CHECK(index::IndexMapFolder(d, o).bundles.converted->filename() == "d_00000000000000bb.vivify");
+  CHECK(index::IndexMapFolder(d, o).ToJson().Find("bundles")->GetString("selectedOrigin") == std::string("vivify-converted"));
 }
 
 TEST(IndexMalformedJson) {
@@ -765,6 +813,28 @@ TEST(MeshesMarkedReadableInBundleCopy) {
   CHECK(unity::WriteArchiveFile(c, t.path / "streamed.vivify", err));
   auto mem = unity::WriteArchive(c);
   CHECK(paths::ReadFileBounded(t.path / "streamed.vivify", 1 << 26, err) == std::string(mem.begin(), mem.end()));
+  // PC bundles are retargeted to Android (BuildTarget 13); others untouched.
+  {
+    auto [pcFile, pcFlag] = SyntheticMeshFile(0);
+    // Target platform int sits right after the version string in the metadata.
+    size_t at = 48 + std::string("2021.3.16f1").size() + 1;
+    pcFile[at] = 19;  // StandaloneWindows64
+    unity::Archive pc = a;
+    pc.data.assign(pcFile.begin(), pcFile.end());
+    pc.nodes = {{0, pcFile.size(), 4, "CAB-pc"}};
+    auto pcBytes = unity::WriteArchive(pc);
+    WriteText(t.path / "pc.vivify", std::string(pcBytes.begin(), pcBytes.end()));
+    auto rs = unity::MakeReadableCopy(t.path / "pc.vivify", t.path / "pc.out");
+    CHECK(rs.ok && rs.sourcePlatform == 19 && rs.retargeted == 1 && rs.meshesPatched == 1);
+    unity::Archive back;
+    CHECK(unity::ReadArchive(t.path / "pc.out", back, err) && back.data[at] == 13 && back.data[pcFlag] == 1);
+    auto again = unity::MakeReadableCopy(t.path / "pc.out", t.path / "pc2.out");
+    CHECK(again.sourcePlatform == 13 && again.retargeted == 0);
+    auto onlyRetarget = unity::MakeReadableCopy(t.path / "pc.vivify", t.path / "pc3.out", {false, true});
+    unity::Archive r3b;
+    CHECK(onlyRetarget.ok && unity::ReadArchive(t.path / "pc3.out", r3b, err) && r3b.data[at] == 13 && r3b.data[pcFlag] == 0);
+    CHECK(unity::BuildTargetName(19) == "StandaloneWindows64");
+  }
   // Not a bundle / truncated.
   WriteText(t.path / "junk.vivify", "UnityFS\0garbage");
   CHECK(!unity::MakeReadableCopy(t.path / "junk.vivify", t.path / "junk.out").ok);

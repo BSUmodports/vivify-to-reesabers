@@ -84,3 +84,18 @@ Neither milestone is *done* by the roadmap's definition until the in-game checks
 3. `ColorOverride` hue/saturation/value are 0–1, and `ForceColorOverride` + Multiply by white leaves `MaterialSettings.color` visible.
 4. `tilingLayout` z/w are the texture offset.
 5. Texture ids are file names in the `.reesaber` `textures/` folder (as before).
+
+## 7. Bundle sources (added within 0.1.0)
+
+VTR now converts from whichever bundle a map has, in this order:
+
+1. **Quest bundle in the song folder**: `bundleAndroid2021.vivify`, or any Unity bundle whose name contains "android" or "quest". This is also what the Vivify Quest converter (desktop app, Unity Editor package, CLI) writes beside the PC bundle (vivify-quest `converter/README.md`).
+2. **Vivify-Quest's on-device conversion**: `ConvertedBundles/<prefix>/<prefix>_<hash>.vivify`; the older flat layout `ConvertedBundles/<prefix>_<hash>.vivify`; a `_replay` build only when nothing else exists.
+3. **A Unity bundle with any other name** in the song folder (found by its `UnityFS` signature).
+4. **The original PC bundle** (`bundleWindows2021.vivify`, then `bundleWindows2019.vivify`, then other Windows/standalone names), even if Vivify never converted it.
+
+Bundles are found by content: only files starting with `UnityFS` count, so a `.vivify` file that is not a bundle is ignored. Bundles from sources 3 and 4 always go through VTR's private copy, which sets `m_TargetPlatform` to Android (13) in every serialized file. This is the same step as the Vivify converter's `--retarget-only` mode, which that project documents as producing a bundle Quest can load. VTR never renders map shaders, so the PC shader code left inside does not matter; geometry, material values and textures are read from the copy.
+
+PC textures are block-compressed (BC1/BC3/BC4/BC5/BC6H/BC7), which Quest GPUs cannot sample. VTR decodes them on the CPU from the raw texture data, using vivify-quest's `TextureDecode` wrapper (TBRL, attributed) around the vendored `bcdec.h` (MIT/Unlicense, `core/third_party/`).
+
+Not verified on a headset: that Unity 2021 on Quest loads a retargeted Windows bundle built with Unity 2019 or 2021 without crashing. VTR loads it with the same crash trail as before: a crash during "load bundle (readable copy)" turns off "Read unreadable meshes" on the next launch. PC bundles still get the retarget-only copy.

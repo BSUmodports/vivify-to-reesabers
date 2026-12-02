@@ -103,11 +103,6 @@ json::Value Module(char const* id, int version, json::Value config) {
   return m;
 }
 
-std::string Lower(std::string s) {
-  for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-  return s;
-}
-
 // Every "...TextureId" string in a module config, recursively.
 void CollectTextureIds(json::Value const& v, std::vector<std::string>& out) {
   if (v.IsArray()) {

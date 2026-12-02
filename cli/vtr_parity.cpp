@@ -120,8 +120,10 @@ int Run(fs::path const& fixtures, bool update) {
     auto result = vtr::Convert(map, *source, co);
     Value parity = result.ToParityJson();
     Value indexJson = map.ToJson();
-    parity.Set("index", Value(vtr::json::Object{{"eligible", indexJson.Find("eligible")->Clone()},
-                                                {"sabers", Value(static_cast<uint64_t>(map.sabers.size()))}}));
+    parity.Set("index", Value(vtr::json::Object{
+                            {"eligible", indexJson.Find("eligible")->Clone()},
+                            {"sabers", Value(static_cast<uint64_t>(map.sabers.size()))},
+                            {"bundle", indexJson.Find("bundles")->Find("selectedOrigin")->Clone()}}));
     if (result.status != vtr::ConversionStatus::Failed) converted++;
 
     fs::path expectedPath = dir / "expected.json";

@@ -39,6 +39,9 @@ Mark each with date, VTR commit, Vivify-Quest and ReeSabers versions.
 | A1 | 0.1.0 spins: a spinning part spins at the same speed and around the same point as in the Vivify map | not yet run |
 | A2 | 0.1.0 Time-loop drivers: scale/colour loops play once per clip length (assumption 2 in ASSESSMENT §6) | not yet run |
 | A3 | 0.1.0 sampling never crashes; if it does, VTR turns off "Read animations" on the next launch | not yet run |
+| B1 | A map with only `bundleWindows2021.vivify` (never played): converts with model and textures (from a retargeted copy) | not yet run |
+| B2 | A map converted with the Vivify Quest converter app (`bundleAndroid2021.vivify` beside the PC bundle): uses the Quest bundle | not yet run |
+| B3 | A map Vivify converted on device (cache only): uses `ConvertedBundles` | not yet run |
 | F1 | Trail and model performance in a Vivify map stays within the shown estimate's order of magnitude | not yet run |
 
 If R1 fails, fix the format in `core/src/ReeSabers.cpp` only and update `kFormatVerifiedInGame`. If R3 fails, keep the message that a restart may be needed and look for a documented ReeSabers refresh path; do not fake one.

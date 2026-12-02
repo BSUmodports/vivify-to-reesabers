@@ -229,8 +229,13 @@ void Controller::Select(int i) {
 void Controller::StartConvert() {
   if (!CanConvert()) return;
   auto map = index->maps[selected];
-  auto bundle = *map.bundles.QuestBundle();
-  std::string origin = map.bundles.android ? "android" : "vivify-converted";
+  auto choice = *map.bundles.Best();
+  auto bundle = choice.path;
+  std::string origin = vtr::index::ToString(choice.origin);
+  // A PC bundle (or one whose name does not say) may not be built for Android:
+  // it always goes through VTR's copy, which retargets it.
+  bool const mayNeedRetarget =
+      choice.origin == vtr::index::BundleOrigin::Pc || choice.origin == vtr::index::BundleOrigin::Unnamed;
   bool wantTrails = Config::Get().convertTrails;
   install = {};
   status = "Converting " + map.DisplayName() + "...";
@@ -239,7 +244,7 @@ void Controller::StartConvert() {
   SetProgress(Phase::Hashing, 0.0f, "Reading bundle");
 
   // 1. Hash the bundle off the UI thread (provenance).
-  std::thread([this, map, bundle, origin, wantTrails, useCopy]() {
+  std::thread([this, map, bundle, origin, wantTrails, useCopy, mayNeedRetarget]() {
     std::string error;
     Trace::Step("hash bundle");
     auto sha = vtr::hash::Sha256File(bundle, 2ull * 1024 * 1024 * 1024, error);
@@ -250,10 +255,13 @@ void Controller::StartConvert() {
     fs::path copy = fs::path(kDataDir) / "work" /
                     (vtr::paths::Slug(map.folderName, 48, "map") + "-" + sha.value_or("nohash").substr(0, 12) + ".vivify");
     vtr::unity::BundleSummary summary;
-    if (useCopy) {
+    if (useCopy || mayNeedRetarget) {
       Trace::Step("make readable copy");
       try {
-        summary = vtr::unity::MakeReadableCopy(bundle, copy);
+        vtr::unity::CopyOptions copyOptions;
+        copyOptions.markReadable = useCopy;
+        copyOptions.retargetToAndroid = true;
+        summary = vtr::unity::MakeReadableCopy(bundle, copy, copyOptions);
       } catch (std::exception const& e) {
         summary.ok = false;
         summary.error = e.what();
@@ -264,9 +272,11 @@ void Controller::StartConvert() {
     } else {
       summary.error = "turned off in Config";
     }
-    Log.info("Readable copy of {}: ok={} meshes={} patched={} alreadyReadable={} unlocated={} {}", bundle.string(),
-             summary.ok, summary.meshes, summary.meshesPatched, summary.meshesAlreadyReadable,
-             summary.meshesWithoutTypeTree, summary.error);
+    Log.info("Copy of {} ({}): ok={} platform={} retargeted={} meshes={} patched={} alreadyReadable={} unlocated={} "
+             "textures={} {}",
+             bundle.string(), origin, summary.ok, vtr::unity::BuildTargetName(summary.sourcePlatform),
+             summary.retargeted, summary.meshes, summary.meshesPatched, summary.meshesAlreadyReadable,
+             summary.meshesWithoutTypeTree, summary.texturesPatched, summary.error);
     OnMain([this, map, bundle, origin, wantTrails, sha = sha.value_or(""), copy, summary]() {
       // 2. Read the prefab on the main thread (Unity API).
       SetProgress(Phase::Extracting, 0.33f, "Reading saber prefab");
@@ -275,6 +285,16 @@ void Controller::StartConvert() {
             ExtractSaberSource({map, bundle, summary.ok ? copy : fs::path(), origin, sha, wantTrails});
         std::error_code ec;
         fs::remove(copy, ec);  // only needed while the prefab is read
+        if (summary.ok && summary.retargeted > 0)
+          source.extraction.Property("bundle", bundle.filename().string(), vtr::PropertyStatus::Approximated,
+                                     "built for " + vtr::unity::BuildTargetName(summary.sourcePlatform) +
+                                         " (not converted for Quest yet): VTR read a private copy retargeted to "
+                                         "Android. Geometry, materials and textures are read from it; the map's PC "
+                                         "shaders are not used (VTR never renders them)");
+        else if (summary.ok)
+          source.extraction.Property("bundle", bundle.filename().string(), vtr::PropertyStatus::Converted,
+                                     std::string("read from the ") + origin + " (built for " +
+                                         vtr::unity::BuildTargetName(summary.sourcePlatform) + ")");
         if (!summary.ok)
           source.extraction.Warn("extract.readable_copy", map.folderName,
                                  "Could not prepare a readable copy of the bundle (" + summary.error +

@@ -119,7 +119,7 @@ def source(folder, song, left=None, right=None, left_trail=None, right_trail=Non
             "extraction": {"diagnostics": [], "properties": []}}
 
 
-def write_case(name, info, diffs, src, bundle=True):
+def write_case(name, info, diffs, src, bundle=True, bundle_name="bundleAndroid2021.vivify"):
     case = os.path.join(ROOT, name)
     if os.path.exists(os.path.join(case, "map")):
         shutil.rmtree(os.path.join(case, "map"))
@@ -131,8 +131,8 @@ def write_case(name, info, diffs, src, bundle=True):
         with open(os.path.join(m, fname), "w") as f:
             json.dump(content, f, indent=1)
     if bundle:
-        with open(os.path.join(m, "bundleAndroid2021.vivify"), "wb") as f:
-            f.write(b"UnityFS placeholder: the parity harness never opens bundles\n")
+        with open(os.path.join(m, bundle_name), "wb") as f:
+            f.write(b"UnityFS\0placeholder: the parity harness never opens bundles\n")
     with open(os.path.join(case, "saber_source.json"), "w") as f:
         json.dump(src, f, indent=1)
 
@@ -234,6 +234,17 @@ def main():
     saber6 = {"type": "Both", "asset": "assets/fancy.prefab"}
     write_case("06-materials-colors-animation", info6, {"ExpertPlus.dat": v3_events([assign(0, saber6)])},
                source("06-materials-colors-animation", "Materials And Motion", h6, h6))
+    # 7. A map with only its PC bundle (not converted for Quest yet): VTR reads a
+    #    retargeted private copy; the extraction records that.
+    src7 = source("07-pc-bundle-only", "PC Only", h, h, t, t)
+    src7["bundleFile"] = "bundleWindows2021.vivify"
+    src7["bundleOrigin"] = "pc-bundle"
+    src7["extraction"] = {"diagnostics": [], "properties": [
+        {"feature": "bundle", "property": "bundleWindows2021.vivify", "status": "approximated",
+         "detail": "built for StandaloneWindows64 (not converted for Quest yet): VTR read a private copy retargeted "
+                   "to Android"}]}
+    write_case("07-pc-bundle-only", info_v2("PC Only"), {"ExpertPlus.dat": v3_events([assign(0, saber)])}, src7,
+               bundle_name="bundleWindows2021.vivify")
     print("fixtures written to", os.path.normpath(ROOT))
 
 
