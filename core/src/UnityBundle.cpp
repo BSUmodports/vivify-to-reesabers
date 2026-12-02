@@ -19,7 +19,7 @@
 
 namespace vtr::unity {
 
-namespace {
+namespace detail {
 
 // LZ4 block decompression (covers both LZ4 and LZ4HC -- same block format).
 // ---------------------------------------------------------------------------
@@ -649,9 +649,10 @@ SerializedFile ParseSerialized(uint8_t const* data, size_t size) {
   return f;
 }
 
-}  // namespace
+}  // namespace detail
+using namespace detail;
 
-namespace {
+namespace detail {
 
 struct BlockRef {
   uint32_t u = 0, c = 0;
@@ -789,7 +790,7 @@ bool OpenBundle(std::filesystem::path const& file, std::ifstream& in, uint64_t& 
   return true;
 }
 
-}  // namespace
+}  // namespace detail
 
 std::optional<uint64_t> AvailableMemoryBytes() {
   std::ifstream in("/proc/meminfo");
@@ -1090,3 +1091,6 @@ BundleSummary MakeReadableCopy(std::filesystem::path const& source, std::filesys
 }
 
 }  // namespace vtr::unity
+
+// CPU object reader (vtr/UnityAssets.hpp); shares the archive code above.
+#include "UnityAssets.inl"

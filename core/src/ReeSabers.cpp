@@ -265,6 +265,7 @@ TrailConversion ConvertTrail(TrailSource const& trail, Report& report, std::stri
   }
 
   std::string textureId;
+  std::optional<Color> fixedColor;  // nullopt: the game's saber colour
   int blending = 0;  // additive glow, like Beat Saber's own trail
   float scrollU = 0, scrollV = 0;
   float tiling[4] = {1, 1, 0, 0};
@@ -313,8 +314,46 @@ TrailConversion ConvertTrail(TrailSource const& trail, Report& report, std::stri
     if (scrollU != 0 || scrollV != 0)
       report.Property(feature, "trail uv scroll", PropertyStatus::Approximated,
                       Fmt(scrollU) + ", " + Fmt(scrollV) + " per second from shader properties");
-    report.Property(feature, "trail color", PropertyStatus::Converted,
-                    "follows the game's saber colour, as Vivify-Quest colours map trails");
+    // Colour. Vivify-Quest writes the saber colour to _Color and Beat Saber
+    // puts it in the trail mesh's vertex colours; a shader that reads
+    // neither draws its own colour, which ReeSabers can only force.
+    if (tm.colors.count("_Color") > 0) {
+      report.Property(feature, "trail color", PropertyStatus::Converted,
+                      "follows the game's saber colour (Vivify sets the trail material's _Color)");
+    } else if (!tm.usesVertexColor.has_value()) {
+      report.Property(feature, "trail color", PropertyStatus::Approximated,
+                      "follows the game's saber colour (the trail shader could not be inspected)");
+    } else if (*tm.usesVertexColor) {
+      report.Property(feature, "trail color", PropertyStatus::Converted,
+                      "follows the game's saber colour (the trail shader uses the trail's vertex colour)");
+    } else {
+      std::string from;
+      Color c{1, 1, 1, 1};
+      auto score = [](std::string const& n) {
+        std::string l;
+        for (char ch : n) l.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(ch))));
+        if (l.find("emission") != std::string::npos || l.find("glow") != std::string::npos ||
+            l.find("outline") != std::string::npos || l.find("fog") != std::string::npos)
+          return 0;
+        if (l.find("trail") != std::string::npos) return 4;
+        if (l.find("tint") != std::string::npos || l.find("main") != std::string::npos ||
+            l.find("base") != std::string::npos)
+          return 3;
+        return 1;
+      };
+      int best = 0;
+      for (auto const& [name, col] : tm.colors)
+        if (score(name) > best) {
+          best = score(name);
+          from = name;
+          c = col;
+        }
+      fixedColor = c;
+      report.Property(feature, "trail color", PropertyStatus::Approximated,
+                      from.empty() ? "the trail shader ignores the saber colour and has no colour property: white"
+                                   : "the trail shader ignores the saber colour: its own " + from + " (" +
+                                         Fmt(c.r) + ", " + Fmt(c.g) + ", " + Fmt(c.b) + ") is forced");
+    }
   } else {
     report.Warn("trail.material_missing", subject,
                 "trail material '" + a.asset + "' was not found in the bundle; a default trail was used");
@@ -368,6 +407,25 @@ TrailConversion ConvertTrail(TrailSource const& trail, Report& report, std::stri
   cfg.Set("MaterialSettings", std::move(mat));
   AddTail(cfg, "Trail (Vivify)");
   cfg.Set("LocalTransform", Transform(pos));
+  if (fixedColor) {
+    // Replace the colour with the trail's own (hue/saturation/value 0..1).
+    float r = std::clamp(fixedColor->r, 0.0f, 1.0f), g = std::clamp(fixedColor->g, 0.0f, 1.0f),
+          b = std::clamp(fixedColor->b, 0.0f, 1.0f);
+    float mx = std::max({r, g, b}), mn = std::min({r, g, b}), d = mx - mn, h = 0;
+    if (d > 1e-6f) {
+      if (mx == r) h = std::fmod((g - b) / d + 6.0f, 6.0f);
+      else if (mx == g) h = (b - r) / d + 2.0f;
+      else h = (r - g) / d + 4.0f;
+      h /= 6.0f;
+    }
+    cfg.Set("ForceColorOverride", true);
+    auto* co = cfg.FindMut("ColorOverride");
+    co->Set("type", 3);  // Replace
+    co->Set("hue", h);
+    co->Set("saturation", mx > 1e-6f ? d / mx : 0.0f);
+    co->Set("value", mx);
+    co->Set("colorSource", 0);  // this override
+  }
   return {Module(kModuleSimpleTrail, 1, std::move(cfg))};
 }
 

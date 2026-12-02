@@ -106,10 +106,30 @@ Mapping Map(MaterialInfo const& m, Report& report, std::string const& subject) {
         break;
       }
     }
-    out.fixedColor = fixed.value_or(Color{1, 1, 1, 1});
+    // A shader with no colour or texture property draws one colour baked
+    // into its code; its name is the only hint ("Unlit Black").
+    std::optional<Color> named;
+    bool hasTexture = false;
+    for (auto const& t : m.textures) hasTexture |= !t.name.empty();
+    if (!fixed && !hasTexture) {
+      auto hasWord = [](std::string text, std::string const& word) {
+        for (auto& c : text) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        for (size_t p = text.find(word); p != std::string::npos; p = text.find(word, p + 1)) {
+          bool before = p == 0 || !std::isalpha(static_cast<unsigned char>(text[p - 1]));
+          bool after = p + word.size() >= text.size() || !std::islower(static_cast<unsigned char>(text[p + word.size()]));
+          if (before && after) return true;
+        }
+        return false;
+      };
+      std::string shaderName = m.shader.substr(m.shader.rfind('/') == std::string::npos ? 0 : m.shader.rfind('/') + 1);
+      if (hasWord(shaderName, "black") || (shaderName.empty() && hasWord(m.name, "black"))) named = Color{0, 0, 0, 1};
+      else if (hasWord(shaderName, "white") || (shaderName.empty() && hasWord(m.name, "white"))) named = Color{1, 1, 1, 1};
+    }
+    out.fixedColor = fixed.value_or(named.value_or(Color{1, 1, 1, 1}));
     prop("color", fixed ? PropertyStatus::Converted : PropertyStatus::Approximated,
-         fixed ? "fixed colour " + ToHex(*fixed) + " from " + from + " (the material has no _Color, so Vivify does not tint it)"
-               : "no colour property: kept white so the texture shows unchanged");
+         fixed   ? "fixed colour " + ToHex(*fixed) + " from " + from + " (the material has no _Color, so Vivify does not tint it)"
+         : named ? "no colour property; the shader name says " + ToHex(*named) + ", so that colour is used"
+                 : "no colour property: kept white so the texture shows unchanged");
   }
   if (auto it = m.colors.find("_EmissionColor"); it != m.colors.end()) {
     Color e = it->second;

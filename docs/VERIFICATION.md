@@ -38,6 +38,8 @@ Mark each with date, VTR commit, Vivify-Quest and ReeSabers versions.
 | M2 | 0.1.0 colours: `_Color` parts follow the player's saber colours; parts without `_Color` keep the map's fixed colour | not yet run |
 | A1 | 0.1.0 spins: a spinning part spins at the same speed and around the same point as in the Vivify map | not yet run |
 | A2 | 0.1.0 Time-loop drivers: scale/colour loops play once per clip length (assumption 2 in ASSESSMENT §6) | not yet run |
+| S3 | Converting a saber with a model no longer crashes: the bundle is read from the file, never loaded into the game (Get Your Wish, a Gamified Vivify map, an RSIH map) | re-test owed |
+| T1 | Get Your Wish trail is white (its shader ignores saber colour), not the default saber-coloured trail; a trail whose shader uses `_Color` still follows the saber colour | re-test owed |
 | A3 | 0.1.0 sampling never crashes; if it does, VTR turns off "Read animations" on the next launch | not yet run |
 | B1 | A map with only `bundleWindows2021.vivify` (never played): converts with model and textures (from a retargeted copy) | not yet run |
 | B2 | A map converted with the Vivify Quest converter app (`bundleAndroid2021.vivify` beside the PC bundle): uses the Quest bundle | not yet run |

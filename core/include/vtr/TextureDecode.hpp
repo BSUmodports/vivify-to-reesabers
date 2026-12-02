@@ -18,6 +18,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -72,3 +73,15 @@ bool IsAllZero(uint8_t const* data, size_t size);
 bool IsBlankRgba32(uint8_t const* rgba, size_t size);
 
 }
+
+namespace vtr::texdecode {
+
+// Decodes the top mip of a Unity Texture2D's data (any format VTR knows:
+// uncompressed, BC/DXT, ETC/ETC2/EAC, ASTC LDR, and crunched DXT/ETC) to
+// RGBA32 in Unity's row order (bottom row first). On failure returns false
+// and says why in `error`.
+bool DecodeUnityTexture(int32_t unityFormat, uint8_t const* data, size_t size, int width, int height,
+                        std::vector<uint8_t>& rgba, std::string& error);
+std::string UnityTextureFormatName(int32_t unityFormat);
+
+}  // namespace vtr::texdecode
