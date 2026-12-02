@@ -1,5 +1,6 @@
 #include "vtr/Converter.hpp"
 
+#include <algorithm>
 #include <cmath>
 
 #include <map>
