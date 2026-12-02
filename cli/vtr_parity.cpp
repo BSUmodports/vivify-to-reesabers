@@ -23,6 +23,7 @@
 #include <iostream>
 #include <string>
 
+#include "vtr/BundleSaber.hpp"
 #include "vtr/Converter.hpp"
 #include "vtr/Json.hpp"
 #include "vtr/MapIndex.hpp"
@@ -172,9 +173,63 @@ int Run(fs::path const& fixtures, bool update) {
 
 }  // namespace
 
+// Reads a real map folder's bundle the way the Quest mod does (CPU reader),
+// converts it and writes the .reesaber packages and a summary to `out`.
+int Extract(std::string const& folder, std::string const& out) {
+  vtr::index::Options options;
+  auto map = vtr::index::IndexMapFolder(folder, options);
+  auto best = map.bundles.Best();
+  if (!best) {
+    std::cerr << "no bundle in " << folder << "\n";
+    return 1;
+  }
+  vtr::BundleExtractOptions eo;
+  eo.step = [](std::string const& s) { std::cerr << "step: " << s << "\n"; };
+  auto source = vtr::ExtractFromBundle(map, best->path, vtr::index::ToString(best->origin), "", eo);
+  vtr::ConvertOptions co;
+  co.vtrVersion = "cli";
+  auto r = vtr::Convert(map, source, co);
+  std::filesystem::create_directories(out);
+  std::string error;
+  vtr::paths::WriteFileAtomic(std::filesystem::path(out) / "saber_source.json", vtr::json::Write(source.ToJson()), error);
+  for (auto const& p : r.packages)
+    vtr::paths::WriteFileAtomic(std::filesystem::path(out) / p.fileName, p.bytes, error);
+  for (auto const* rep : {&source.extraction, &r.report}) {
+    for (auto const& d : rep->diagnostics) std::cout << "diag " << d.code << " [" << d.subject << "] " << d.message << "\n";
+    for (auto const& p : rep->properties)
+      std::cout << "prop " << p.feature << " " << p.property << " " << static_cast<int>(p.status) << " " << p.detail << "\n";
+  }
+  for (auto const* h : {source.left ? &*source.left : nullptr, source.right ? &*source.right : nullptr}) {
+    if (!h) continue;
+    std::cout << "hand " << h->assetPath << " found=" << h->prefabFound << " parts=" << h->parts.size()
+              << " materials=" << h->materials.size() << " clips=" << h->clips.size() << " skipped=" << h->skippedRenderers.size() << "\n";
+    for (auto const& p : h->parts)
+      std::cout << "  part " << p.name << " verts=" << p.mesh.VertexCount() << " tris=" << p.mesh.TriangleCount() << "\n";
+    for (auto const& m : h->materials) {
+      std::cout << "  material " << m.name << " shader=" << m.shader << " queue=" << m.renderQueue << " textures:";
+      for (auto const& t : m.textures) std::cout << " " << t.property << "=" << t.name << (t.png.empty() ? "(no pixels" + (t.note.empty() ? std::string() : ": " + t.note) + ")" : "(png " + std::to_string(t.png.size()) + ")");
+      std::cout << "\n";
+    }
+    for (auto const& c : h->clips)
+      std::cout << "  clip " << c.name << " len=" << c.length << " nodes=" << c.nodes.size() << " materials=" << c.materials.size() << "\n";
+    for (auto const& s : h->skippedRenderers) std::cout << "  skipped " << s << "\n";
+  }
+  for (auto const* t : {source.leftTrail ? &*source.leftTrail : nullptr, source.rightTrail ? &*source.rightTrail : nullptr}) {
+    if (!t) continue;
+    std::cout << "trail " << t->assignment.asset << " found=" << t->materialFound;
+    if (t->material)
+      for (auto const& x : t->material->textures)
+        std::cout << " " << x.property << "=" << x.name << (x.png.empty() ? "(no pixels " + x.note + ")" : "(png)");
+    std::cout << "\n";
+  }
+  std::cout << "status " << vtr::ToString(r.status) << " packages " << r.packages.size() << "\n";
+  return r.packages.empty() ? 1 : 0;
+}
+
 int main(int argc, char** argv) {
+  if (argc == 4 && std::string(argv[1]) == "extract") return Extract(argv[2], argv[3]);
   if (argc >= 3 && std::string(argv[1]) == "run") return Run(argv[2], argc >= 4 && std::string(argv[3]) == "--update");
   if (argc == 4 && std::string(argv[1]) == "compare") return Compare(argv[2], argv[3]);
-  std::cerr << "usage: vtr-parity run <fixtures-dir> [--update] | vtr-parity compare <a.json> <b.json>\n";
+  std::cerr << "usage: vtr-parity run <fixtures-dir> [--update] | vtr-parity compare <a.json> <b.json> | vtr-parity extract <map-folder> <out-dir>\n";
   return 2;
 }

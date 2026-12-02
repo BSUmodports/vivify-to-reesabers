@@ -210,6 +210,7 @@ json::Value MaterialJson(MaterialInfo const& m) {
   json::Value keywords = json::Value::MakeArray();
   for (auto const& k : m.keywords) keywords.Push(k);
   o.Set("keywords", std::move(keywords));
+  if (m.usesVertexColor) o.Set("usesVertexColor", *m.usesVertexColor);
   return o;
 }
 
@@ -250,6 +251,7 @@ MaterialInfo MaterialFrom(json::Value const& v) {
     }
   if (auto const* k = v.Find("keywords"))
     for (auto const& x : k->AsArray()) m.keywords.push_back(x.AsString());
+  if (auto const* u = v.Find("usesVertexColor")) m.usesVertexColor = u->AsBool();
   return m;
 }
 

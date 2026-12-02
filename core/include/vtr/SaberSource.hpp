@@ -62,6 +62,10 @@ struct MaterialInfo {
   std::map<std::string, Vec4> vectors;
   std::vector<TextureSlot> textures;
   std::vector<std::string> keywords;
+  // Whether the shader's compiled programs read the mesh's vertex colour
+  // (Beat Saber's trail mesh carries the saber colour there). nullopt:
+  // unknown (built-in shader, or programs that could not be read).
+  std::optional<bool> usesVertexColor;
 
   // True when Vivify-Quest tints this material with the saber colour: it sets
   // _Color through a property block on every renderer of a custom saber.

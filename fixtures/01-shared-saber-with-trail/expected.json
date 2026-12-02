@@ -81,7 +81,7 @@
     "trail:trailTopPos/trailBottomPos:approximated",
     "trail:trail shader:approximated",
     "trail:trail texture:approximated",
-    "trail:trail color:converted"
+    "trail:trail color:approximated"
   ],
   "index": {
     "eligible": true,

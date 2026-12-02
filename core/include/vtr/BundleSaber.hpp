@@ -1,0 +1,34 @@
+#pragma once
+// Reads a map's saber (prefab hierarchy, meshes, materials, textures,
+// animations) and trail materials straight from the bundle file on the CPU.
+//
+// This replaced loading the bundle into the running game (0.1.0 and before):
+// Unity had to load a PC bundle retargeted to Android with shaders it cannot
+// run, and every crash users saw happened there. Nothing here calls Unity, so
+// it runs on a background thread and is tested on the host against real map
+// bundles. It also reads material values Unity would hide: on Quest a PC
+// shader is replaced by Unity's error shader, which reports no properties, so
+// trails lost their texture and colours.
+
+#include <filesystem>
+#include <functional>
+#include <string>
+
+#include "vtr/MapIndex.hpp"
+#include "vtr/SaberSource.hpp"
+
+namespace vtr {
+
+struct BundleExtractOptions {
+  bool readTextures = true;
+  bool readAnimations = true;
+  bool wantTrails = true;
+  // Called before each step ("read mesh Saber", ...), e.g. for a crash trace.
+  std::function<void(std::string const&)> step;
+};
+
+SaberSource ExtractFromBundle(index::MapEntry const& map, std::filesystem::path const& bundle,
+                              std::string const& bundleOrigin, std::string const& bundleSha256,
+                              BundleExtractOptions const& options = {});
+
+}  // namespace vtr

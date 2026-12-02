@@ -9,7 +9,7 @@
 namespace VTR {
 
 namespace {
-constexpr char const* kRecoveryReset = "0.1.0-cpu-preview";
+constexpr char const* kRecoveryReset = "0.1.0-cpu-reader";
 std::filesystem::path ConfigPath() { return std::filesystem::path(kDataDir) / "config.json"; }
 }  // namespace
 

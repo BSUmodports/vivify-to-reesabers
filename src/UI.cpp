@@ -285,14 +285,6 @@ void LeftViewController::DidActivate(bool firstActivation, bool, bool) {
                              "Mods/VTR/backup.");
     // Crash-recovery switches. VTR turns one off by itself if a conversion
     // crashed in that step; turn it back on here.
-    BSML::Lite::AddHoverHint(
-        row(BSML::Lite::CreateToggle(parent, "Read meshes", config.useReadableCopy,
-                                     [](bool v) {
-                                       Config::Get().useReadableCopy = v;
-                                       Config::Get().Save();
-                                     })),
-        "Uses a temporary readable copy of the map's bundle so saber models can be read. Off: only meshes the map "
-        "author made readable convert.");
     BSML::Lite::AddHoverHint(row(BSML::Lite::CreateToggle(parent, "Textures", config.readTextures,
                                                           [](bool v) {
                                                             Config::Get().readTextures = v;

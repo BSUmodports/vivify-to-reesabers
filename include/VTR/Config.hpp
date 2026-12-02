@@ -22,7 +22,7 @@ struct Config {
   // crashed in that step, and back on by the player in Config.
   bool readTextures = true;
   bool readAnimations = true;  // 0.1.0: sample animation clips
-  bool useReadableCopy = true;
+  bool useReadableCopy = true;  // unused since the CPU reader; kept so old configs load
   bool showPreview = true;
 
   static Config& Get();

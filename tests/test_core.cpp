@@ -20,6 +20,8 @@
 #include "vtr/OutputStore.hpp"
 #include "vtr/Paths.hpp"
 #include "vtr/Png.hpp"
+#include "vtr/TextureDecode.hpp"
+#include "vtr/UnityAssets.hpp"
 #include "vtr/UnityBundle.hpp"
 #include "vtr/ReeSabers.hpp"
 #include "vtr/Render.hpp"
@@ -691,13 +693,18 @@ std::pair<std::string, size_t> SyntheticMeshFile(uint8_t readable, uint32_t clas
     uint32_t name;
     int32_t size;
     uint32_t meta;
+    uint32_t type = 0;
   };
   uint32_t sMesh = str("Mesh"), sName = str("m_Name"), sArray = str("Array"), sSize = str("size"), sData = str("data"),
            sTris = str("m_Tris"), sReadable = str("m_IsReadable"), sKeep = str("m_KeepVertices");
-  std::vector<N> nodes = {{0, 0, sMesh, -1, 0},      {1, 0, sName, -1, 0x8000}, {2, 1, sArray, -1, 0x4000},
-                          {3, 0, sSize, 4, 0},        {3, 0, sData, 1, 0},       {1, 0, sTris, -1, 0},
-                          {2, 1, sArray, -1, 0},      {3, 0, sSize, 4, 0},       {3, 0, sData, 4, 0},
-                          {1, 0, sReadable, 1, 0x4000}, {1, 0, sKeep, 1, 0}};
+  uint32_t tString = str("string"), tInt = str("int"), tChar = str("char"), tVector = str("vector"),
+           tBool = str("bool");
+  std::vector<N> nodes = {{0, 0, sMesh, -1, 0, sMesh},          {1, 0, sName, -1, 0x8000, tString},
+                          {2, 1, sArray, -1, 0x4000, sArray},   {3, 0, sSize, 4, 0, tInt},
+                          {3, 0, sData, 1, 0, tChar},           {1, 0, sTris, -1, 0, tVector},
+                          {2, 1, sArray, -1, 0, sArray},        {3, 0, sSize, 4, 0, tInt},
+                          {3, 0, sData, 4, 0, tInt},            {1, 0, sReadable, 1, 0x4000, tBool},
+                          {1, 0, sKeep, 1, 0, tBool}};
   std::string meta;
   meta += "2021.3.16f1";
   meta.push_back('\0');
@@ -715,7 +722,7 @@ std::pair<std::string, size_t> SyntheticMeshFile(uint8_t readable, uint32_t clas
     meta.push_back(0);  // version u16
     meta.push_back(static_cast<char>(n.level));
     meta.push_back(static_cast<char>(n.flags));
-    Le32(meta, 0);
+    Le32(meta, n.type);
     Le32(meta, n.name);
     Le32(meta, static_cast<uint32_t>(n.size));
     Le32(meta, 0);
@@ -747,6 +754,8 @@ std::pair<std::string, size_t> SyntheticMeshFile(uint8_t readable, uint32_t clas
   objects += std::string(8, '\0');                         // byte start 0 (u64)
   Le32(objects, static_cast<uint32_t>(body.size()));
   Le32(objects, 0);  // type index
+  Le32(objects, 0);  // script types
+  Le32(objects, 0);  // externals
   std::string metadata = meta + objects;
   uint64_t dataOffset = (headerSize + metadata.size() + 15) / 16 * 16;
   uint64_t fileSize = dataOffset + body.size();
@@ -767,6 +776,74 @@ std::pair<std::string, size_t> SyntheticMeshFile(uint8_t readable, uint32_t clas
   return {f, dataOffset + readableAt};
 }
 }  // namespace
+
+TEST(CpuReaderReadsObjectsThroughTypeTrees) {
+  TempDir t;
+  auto [file, flagAt] = SyntheticMeshFile(0);
+  (void)flagAt;
+  unity::Archive a;
+  a.formatVersion = 7;
+  a.unityVersion = "5.x.x";
+  a.unityRevision = "2021.3.16f1";
+  std::string resS(200 * 1024, 'r');
+  for (size_t i = 0; i < resS.size(); i++) resS[i] = static_cast<char>(i * 7);
+  a.nodes = {{0, file.size(), 4, "CAB-test"}, {file.size(), resS.size(), 0, "CAB-test.resS"}};
+  a.data.assign(file.begin(), file.end());
+  a.data.insert(a.data.end(), resS.begin(), resS.end());
+  auto bytes = unity::WriteArchive(a);
+  WriteText(t.path / "in.vivify", std::string(bytes.begin(), bytes.end()));
+  unity::AssetFile f;
+  std::string err;
+  CHECK(f.Open(t.path / "in.vivify", err));
+  CHECK(f.Platform() == 13 && f.HasTypeTrees());
+  CHECK(f.ClassOf({0, 1}) == 43);
+  auto v = f.Read({0, 1}, err);
+  CHECK(v.has_value());
+  if (v) {
+    CHECK((*v)["m_Name"].Str() == "abc");
+    CHECK((*v)["m_Tris"].size() == 2 && (*v)["m_Tris"].PrimAt(0) == 7 && (*v)["m_Tris"].PrimAt(1) == 9);
+    CHECK((*v)["m_IsReadable"].kind == unity::Value::Kind::Bool && !(*v)["m_IsReadable"].Bool());
+    CHECK((*v)["missing"].IsNull());
+  }
+  std::vector<std::string> only{"m_IsReadable"};
+  auto part = f.Read({0, 1}, err, &only);
+  CHECK(part && part->fields.size() == 1 && (*part)["m_Name"].IsNull());
+  // Streamed resources across block boundaries.
+  std::string out;
+  CHECK(f.ReadResource("archive:/CAB-test/CAB-test.resS", 131000, 2000, out, err));
+  CHECK(out == resS.substr(131000, 2000));
+  CHECK(!f.ReadResource("archive:/CAB-test/CAB-test.resS", resS.size() - 10, 20, out, err));
+  // A PPtr into Unity's built-in resources does not resolve.
+  unity::Value pptr;
+  pptr.kind = unity::Value::Kind::Object;
+  unity::Value fileId, pathId;
+  fileId.kind = unity::Value::Kind::Int;
+  fileId.i = 1;
+  pathId.kind = unity::Value::Kind::Int;
+  pathId.i = 10202;
+  pptr.fields = {{"m_FileID", fileId}, {"m_PathID", pathId}};
+  CHECK(!f.Resolve({0, 1}, pptr));
+  // Not a bundle.
+  WriteText(t.path / "bad.vivify", "UnityFS\0nonsense");
+  unity::AssetFile g;
+  CHECK(!g.Open(t.path / "bad.vivify", err));
+}
+
+TEST(TextureFormatsDecode) {
+  std::vector<uint8_t> rgba;
+  std::string err;
+  uint8_t argb[8] = {255, 10, 20, 30, 128, 1, 2, 3};  // ARGB32, 2x1
+  CHECK(texdecode::DecodeUnityTexture(5, argb, sizeof argb, 2, 1, rgba, err));
+  CHECK(rgba.size() == 8 && rgba[0] == 10 && rgba[1] == 20 && rgba[2] == 30 && rgba[3] == 255 && rgba[7] == 128);
+  uint8_t rgb565[2] = {0x00, 0xF8};  // pure red
+  CHECK(texdecode::DecodeUnityTexture(7, rgb565, 2, 1, 1, rgba, err) && rgba[0] == 255 && rgba[1] == 0 && rgba[2] == 0);
+  std::vector<uint8_t> etc(8, 0);  // one ETC2 RGB block
+  CHECK(texdecode::DecodeUnityTexture(45, etc.data(), etc.size(), 4, 4, rgba, err) && rgba.size() == 64);
+  std::vector<uint8_t> astc(16, 0);  // one ASTC 4x4 block (void-extent-free zero block decodes)
+  texdecode::DecodeUnityTexture(48, astc.data(), astc.size(), 4, 4, rgba, err);
+  CHECK(!texdecode::DecodeUnityTexture(45, etc.data(), 4, 4, 4, rgba, err));  // too short
+  CHECK(!texdecode::DecodeUnityTexture(999, etc.data(), etc.size(), 4, 4, rgba, err) && !err.empty());
+}
 
 TEST(MeshesMarkedReadableInBundleCopy) {
   TempDir t;

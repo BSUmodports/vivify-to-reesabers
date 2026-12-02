@@ -4,12 +4,12 @@
 #include <memory>
 #include <thread>
 
-#include "VTR/BundleExtractor.hpp"
 #include "VTR/Common.hpp"
 #include "VTR/Config.hpp"
 #include "VTR/Trace.hpp"
 #include "bsml/shared/BSML/MainThreadScheduler.hpp"
 #include "songcore/shared/SongCore.hpp"
+#include "vtr/BundleSaber.hpp"
 #include "vtr/Hash.hpp"
 #include "vtr/Paths.hpp"
 #include "vtr/UnityBundle.hpp"
@@ -104,11 +104,6 @@ void Controller::RecoverFromPreviousCrash() {
   } else if (starts("preview") && config.showPreview) {
     config.showPreview = false;
     turnedOff = "Show 3D preview";
-  } else if ((starts("load bundle (readable copy)") || starts("load prefab") || starts("read mesh") ||
-              starts("unload bundle") || starts("make readable copy")) &&
-             config.useReadableCopy) {
-    config.useReadableCopy = false;
-    turnedOff = "Read unreadable meshes";
   }
   if (!turnedOff.empty()) config.Save();
   previousCrash = "The last conversion crashed the game during: " + *step + "." +
@@ -266,132 +261,57 @@ void Controller::StartConvert() {
   auto choice = *map.bundles.Best();
   auto bundle = choice.path;
   std::string origin = vtr::index::ToString(choice.origin);
-  // A PC bundle (or one whose name does not say) may not be built for Android:
-  // it always goes through VTR's copy, which retargets it.
-  bool const mayNeedRetarget =
-      choice.origin == vtr::index::BundleOrigin::Pc || choice.origin == vtr::index::BundleOrigin::Unnamed;
-  bool wantTrails = Config::Get().convertTrails;
   install = {};
   status = "Converting " + map.DisplayName() + "...";
-  bool const useCopy = Config::Get().useReadableCopy;
+  auto const& config = Config::Get();
+  vtr::BundleExtractOptions extract;
+  extract.readTextures = config.readTextures;
+  extract.readAnimations = config.readAnimations;
+  extract.wantTrails = config.convertTrails;
+  bool const trailTextures = config.trailTextures;
   Trace::Begin(map.folderName);
   SetProgress(Phase::Hashing, 0.0f, "Reading bundle");
 
-  // 1. Hash the bundle off the UI thread (provenance).
-  std::thread([this, map, bundle, origin, wantTrails, useCopy, mayNeedRetarget]() {
-    std::string error;
-    Trace::Step("hash bundle");
-    auto sha = vtr::hash::Sha256File(bundle, 2ull * 1024 * 1024 * 1024, error);
-    // Map bundles almost never have readable meshes, so Unity would refuse to
-    // hand over their vertices. Make a VTR-owned copy with every Mesh marked
-    // readable and load that instead; the map's own file is only read.
-    OnMain([this]() { SetProgress(Phase::Hashing, 0.15f, "Preparing a readable copy of the bundle"); });
-    fs::path copy = fs::path(kDataDir) / "work" /
-                    (vtr::paths::Slug(map.folderName, 48, "map") + "-" + sha.value_or("nohash").substr(0, 12) + ".vivify");
-    vtr::unity::BundleSummary summary;
-    if (useCopy || mayNeedRetarget) {
-      Trace::Step("make readable copy");
-      try {
-        vtr::unity::CopyOptions copyOptions;
-        copyOptions.markReadable = useCopy;
-        copyOptions.retargetToAndroid = true;
-        auto lastShown = std::make_shared<int>(-1);
-        copyOptions.progress = [this, lastShown](float f) {
-          int pct = static_cast<int>(f * 100.0f);
-          if (pct / 5 == *lastShown / 5) return;  // every 5 %
-          *lastShown = pct;
-          OnMain([this, f, pct]() {
-            SetProgress(Phase::Hashing, 0.15f + 0.15f * f, "Preparing a readable copy of the bundle " + std::to_string(pct) + "%");
-          });
-        };
-        summary = vtr::unity::MakeReadableCopy(bundle, copy, copyOptions);
-      } catch (std::exception const& e) {
-        summary.ok = false;
-        summary.error = e.what();
-      } catch (...) {
-        summary.ok = false;
-        summary.error = "unknown error";
-      }
-    } else {
-      summary.error = "turned off in Config";
+  // Everything runs on this thread: the saber is read straight from the
+  // bundle file (vtr/BundleSaber.hpp). The map's bundle is never handed to
+  // Unity, which is where every earlier conversion crash happened.
+  std::thread([this, map, bundle, origin, extract, trailTextures]() mutable {
+    vtr::ConversionResult r;
+    try {
+      Trace::Step("hash bundle");
+      std::string error;
+      auto sha = vtr::hash::Sha256File(bundle, 2ull * 1024 * 1024 * 1024, error);
+      OnMain([this]() { SetProgress(Phase::Extracting, 0.2f, "Reading the saber from the bundle"); });
+      auto shown = std::make_shared<int>(0);
+      extract.step = [this, shown](std::string const& step) {
+        Trace::Step(step);
+        if (++*shown % 4 != 1) return;  // a few menu updates, not one per texture
+        std::string label = step.size() > 48 ? step.substr(0, 45) + "..." : step;
+        OnMain([this, label]() { SetProgress(Phase::Extracting, 0.4f, "Reading: " + label); });
+      };
+      auto source = vtr::ExtractFromBundle(map, bundle, origin, sha.value_or(""), extract);
+      OnMain([this]() { SetProgress(Phase::Converting, 0.66f, "Converting"); });
+      Trace::Step("convert");
+      vtr::ConvertOptions options;
+      options.vtrVersion = Version();
+      options.convertTrails = extract.wantTrails;
+      options.trailTextures = trailTextures;
+      r = vtr::Convert(map, source, options);
+      WriteParityExport(source, r);
+    } catch (std::exception const& e) {
+      r.status = vtr::ConversionStatus::Failed;
+      r.report.Error("convert.exception", map.folderName, std::string("Conversion failed: ") + e.what());
+    } catch (...) {
+      r.status = vtr::ConversionStatus::Failed;
+      r.report.Error("convert.exception", map.folderName, "Conversion failed (unknown error)");
     }
-    Log.info("Copy of {} ({}): ok={} platform={} retargeted={} meshes={} patched={} alreadyReadable={} unlocated={} "
-             "textures={} {}",
-             bundle.string(), origin, summary.ok, vtr::unity::BuildTargetName(summary.sourcePlatform),
-             summary.retargeted, summary.meshes, summary.meshesPatched, summary.meshesAlreadyReadable,
-             summary.meshesWithoutTypeTree, summary.texturesPatched, summary.error);
-    Log.info("Copy memory: needed {} MB, available {} MB", summary.memoryNeeded >> 20, summary.memoryAvailable >> 20);
-    OnMain([this, map, bundle, origin, wantTrails, sha = sha.value_or(""), copy, summary, mayNeedRetarget]() {
-      // 2. Read the prefab on the main thread (Unity API).
-      SetProgress(Phase::Extracting, 0.33f, "Reading saber prefab");
-      OnMain([this, map, bundle, origin, wantTrails, sha, copy, summary, mayNeedRetarget]() {
-        vtr::SaberSource source;
-        if (!summary.ok && mayNeedRetarget) {
-          // A PC (or unknown) bundle is only loadable through the retargeted copy.
-          source.mapFolderName = map.folderName;
-          source.songName = map.songName;
-          source.bundleFile = bundle.filename().string();
-          source.bundleOrigin = origin;
-          source.extraction.Error("extract.copy_failed", map.folderName,
-                                  "This map only has a PC bundle and VTR could not prepare its Quest copy: " +
-                                      summary.error);
-        } else {
-          source = ExtractSaberSource({map, bundle, summary.ok ? copy : fs::path(), origin, sha, wantTrails});
-        }
-        std::error_code ec;
-        fs::remove(copy, ec);  // only needed while the prefab is read
-        if (summary.ok && summary.retargeted > 0)
-          source.extraction.Property("bundle", bundle.filename().string(), vtr::PropertyStatus::Approximated,
-                                     "built for " + vtr::unity::BuildTargetName(summary.sourcePlatform) +
-                                         " (not converted for Quest yet): VTR read a private copy retargeted to "
-                                         "Android. Geometry, materials and textures are read from it; the map's PC "
-                                         "shaders are not used (VTR never renders them)");
-        else if (summary.ok)
-          source.extraction.Property("bundle", bundle.filename().string(), vtr::PropertyStatus::Converted,
-                                     std::string("read from the ") + origin + " (built for " +
-                                         vtr::unity::BuildTargetName(summary.sourcePlatform) + ")");
-        if (!summary.ok && summary.error.find("free memory") != std::string::npos)
-          source.extraction.Warn("extract.memory", map.folderName,
-                                 "Not enough free memory to prepare this bundle (" + summary.error +
-                                     "). Restart the game and convert before playing anything, or convert a map with a "
-                                     "smaller bundle.");
-        else if (!summary.ok)
-          source.extraction.Warn("extract.readable_copy", map.folderName,
-                                 "Could not prepare a readable copy of the bundle (" + summary.error +
-                                     "); meshes that are not Read/Write enabled cannot be converted");
-        else if (summary.meshesWithoutTypeTree > 0)
-          source.extraction.Warn("extract.mesh_flags", map.folderName,
-                                 std::to_string(summary.meshesWithoutTypeTree) +
-                                     " mesh(es) could not be marked readable (the bundle has no type information)");
-        SetProgress(Phase::Converting, 0.66f, "Converting");
-        Trace::Step("convert");
-        // 3. Convert off the UI thread.
-        std::thread([this, map, source = std::move(source), wantTrails]() {
-          vtr::ConvertOptions options;
-          options.vtrVersion = Version();
-          options.convertTrails = wantTrails;
-          options.trailTextures = Config::Get().trailTextures;
-          vtr::ConversionResult r;
-          try {
-            r = vtr::Convert(map, source, options);
-            WriteParityExport(source, r);
-          } catch (std::exception const& e) {
-            r.status = vtr::ConversionStatus::Failed;
-            r.report.Error("convert.exception", map.folderName, std::string("Conversion failed: ") + e.what());
-          } catch (...) {
-            r.status = vtr::ConversionStatus::Failed;
-            r.report.Error("convert.exception", map.folderName, "Conversion failed (unknown error)");
-          }
-          OnMain([this, map, r = std::move(r)]() mutable {
-            status = Summary(r);
-            resultMap = map.folderName;
-            result = std::move(r);
-            Trace::Step("preview");
-            SetProgress(Phase::Idle, 1.0f, status);  // the menu refresh builds the preview
-            Trace::End();
-          });
-        }).detach();
-      });
+    OnMain([this, map, r = std::move(r)]() mutable {
+      status = Summary(r);
+      resultMap = map.folderName;
+      result = std::move(r);
+      Trace::Step("preview");
+      SetProgress(Phase::Idle, 1.0f, status);  // the menu refresh builds the preview
+      Trace::End();
     });
   }).detach();
 }

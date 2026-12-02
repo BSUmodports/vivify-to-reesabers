@@ -43,7 +43,7 @@
     "trail:trail x/y offset:approximated",
     "trail:trail shader:approximated",
     "trail:trail texture:unsupported",
-    "trail:trail color:converted"
+    "trail:trail color:approximated"
   ],
   "index": {
     "eligible": true,
