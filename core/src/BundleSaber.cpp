@@ -1438,4 +1438,61 @@ SaberSource ExtractFromBundle(index::MapEntry const& map, std::filesystem::path 
   return source;
 }
 
+NotesSource ExtractNotesFromBundle(index::MapEntry const& map, std::filesystem::path const& bundle,
+                                   std::string const& bundleOrigin, std::string const& bundleSha256,
+                                   BundleExtractOptions const& options) {
+  NotesSource source;
+  source.mapFolderName = map.folderName;
+  source.songName = map.songName;
+  source.bundleFile = bundle.filename().string();
+  source.bundleOrigin = bundleOrigin;
+  source.bundleSha256 = bundleSha256;
+  if (map.notes.empty()) return source;
+  if (options.step) options.step("open bundle for notes");
+  AssetFile file;
+  std::string error;
+  if (!file.Open(bundle, error)) {
+    source.extraction.Error("notes.bundle", source.bundleFile, "The map's bundle could not be read for notes: " + error);
+    return source;
+  }
+  try {
+    Extractor x(file, options, source.extraction);
+    std::map<std::string, size_t> read;  // asset -> index in parts (one prefab used for several kinds)
+    for (auto kind : {index::NoteKind::Arrow, index::NoteKind::Dot, index::NoteKind::ChainHead,
+                      index::NoteKind::ChainLink, index::NoteKind::Bomb}) {
+      auto primary = map.PrimaryNote(kind);
+      if (!primary) continue;
+      std::set<std::string> others;
+      for (auto const& n : map.notes)
+        if (n.kind == kind && n.asset != primary->asset) others.insert(n.asset);
+      if (!others.empty())
+        source.extraction.Warn("notes.several", index::ToString(kind),
+                               "The map uses " + std::to_string(others.size() + 1) + " different " +
+                                   index::ToString(kind) + " prefabs (on different tracks or beats). ReeSabers gives "
+                                   "every note one look, so VTR converted the first: " + primary->asset);
+      if (!primary->track.empty())
+        source.extraction.Property("notes", index::ToString(kind), PropertyStatus::Approximated,
+                                   "the map applies it to notes on track '" + primary->track +
+                                       "'; ReeSabers applies it to all notes");
+      if (!primary->debrisAsset.empty())
+        source.extraction.Property("notes", std::string(index::ToString(kind)) + " debris", PropertyStatus::Unsupported,
+                                   "cut debris prefab '" + primary->debrisAsset +
+                                       "' not converted: ReeSabers notes have no debris part");
+      NotePartSource part;
+      part.assignment = *primary;
+      auto it = read.find(primary->asset);
+      if (it != read.end()) {
+        part.prefab = source.parts[it->second].prefab;
+      } else {
+        part.prefab = x.ExtractHand(primary->asset);
+        read[primary->asset] = source.parts.size();
+      }
+      source.parts.push_back(std::move(part));
+    }
+  } catch (std::exception const& e) {
+    source.extraction.Error("notes.exception", source.bundleFile, std::string("Reading note prefabs failed: ") + e.what());
+  }
+  return source;
+}
+
 }  // namespace vtr

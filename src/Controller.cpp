@@ -252,7 +252,7 @@ void Controller::StartIndex(bool full) {
     }
     // Only maps that assign a custom saber model or trail are listed.
     size_t vivify = r.maps.size();
-    std::erase_if(r.maps, [](vtr::index::MapEntry const& m) { return !m.HasCustomSaber(); });
+    std::erase_if(r.maps, [](vtr::index::MapEntry const& m) { return !m.HasCustomSaber() && !m.HasCustomNotes(); });
     Log.info("Index: {} folders, {} read, {} unchanged; {} Vivify maps, {} with custom sabers", r.scannedFolders,
              r.indexed, r.reused, vivify, r.maps.size());
     DebugLog::Line("index", std::to_string(r.scannedFolders) + " folders, " + std::to_string(r.indexed) + " read, " +
@@ -274,8 +274,8 @@ void Controller::StartIndex(bool full) {
       for (size_t i = 0; i < index->maps.size(); i++)
         if (!keepSelected.empty() && index->maps[i].folder.string() == keepSelected) selected = static_cast<int>(i);
       if (vivify == 0) status = "No Vivify maps found in your custom levels.";
-      else if (sabers == 0) status = std::to_string(vivify) + " Vivify maps, none with a custom saber.";
-      else status = std::to_string(sabers) + " maps with custom sabers" +
+      else if (sabers == 0) status = std::to_string(vivify) + " Vivify maps, none with a custom saber or notes.";
+      else status = std::to_string(sabers) + " maps with custom sabers or notes" +
                     (fresh > 0 ? " (" + std::to_string(fresh) + " new or changed folders read)." : ".");
       SetProgress(Phase::Idle, 1.0f, "Up to date");
     });
@@ -314,41 +314,91 @@ void Controller::StartConvert() {
   // Everything runs on this thread: the saber is read straight from the
   // bundle file (vtr/BundleSaber.hpp). The map's bundle is never handed to
   // Unity, which is where every earlier conversion crash happened.
-  std::thread([this, map, bundle, origin, extract, trailTextures, turnSaber]() mutable {
-    vtr::ConversionResult r;
+  bool const convertNotes = config.convertNotes;
+  std::thread([this, map, bundle, origin, extract, trailTextures, turnSaber, convertNotes]() mutable {
+    vtr::ConversionResult r;  // sabers (and, merged in below, notes)
+    std::string sha;
+    vtr::ConvertOptions options;
+    options.vtrVersion = Version();
+    options.convertTrails = extract.wantTrails;
+    options.trailTextures = trailTextures;
+    if (!turnSaber) options.modelRotation = {0, 0, 0};
+    auto shown = std::make_shared<int>(0);
+    extract.step = [this, shown](std::string const& step) {
+      Trace::Step(step);
+      if (++*shown % 4 != 1) return;  // a few menu updates, not one per texture
+      std::string label = step.size() > 48 ? step.substr(0, 45) + "..." : step;
+      OnMain([this, label]() { SetProgress(Phase::Extracting, 0.4f, "Reading: " + label); });
+    };
+    bool const wantSaber = map.HasCustomSaber();
+    bool const wantNotes = convertNotes && map.HasCustomNotes();
     try {
       Trace::Step("hash bundle");
       std::string error;
-      auto sha = vtr::hash::Sha256File(bundle, 2ull * 1024 * 1024 * 1024, error);
-      OnMain([this]() { SetProgress(Phase::Extracting, 0.2f, "Reading the saber from the bundle"); });
-      auto shown = std::make_shared<int>(0);
-      extract.step = [this, shown](std::string const& step) {
-        Trace::Step(step);
-        if (++*shown % 4 != 1) return;  // a few menu updates, not one per texture
-        std::string label = step.size() > 48 ? step.substr(0, 45) + "..." : step;
-        OnMain([this, label]() { SetProgress(Phase::Extracting, 0.4f, "Reading: " + label); });
-      };
-      auto source = vtr::ExtractFromBundle(map, bundle, origin, sha.value_or(""), extract);
-      OnMain([this]() { SetProgress(Phase::Converting, 0.66f, "Converting"); });
-      Trace::Step("convert");
-      vtr::ConvertOptions options;
-      options.vtrVersion = Version();
-      options.convertTrails = extract.wantTrails;
-      options.trailTextures = trailTextures;
-      if (!turnSaber) options.modelRotation = {0, 0, 0};
-      r = vtr::Convert(map, source, options);
-      WriteParityExport(source, r);
-      DebugLog::Line("convert", std::string("finished: ") + vtr::ToString(r.status) + ", " +
-                                    std::to_string(r.packages.size()) + " preset(s)");
-      DebugLog::Conversion(map, source, r);
-    } catch (std::exception const& e) {
-      r.status = vtr::ConversionStatus::Failed;
-      r.report.Error("convert.exception", map.folderName, std::string("Conversion failed: ") + e.what());
-      DebugLog::Line("convert", std::string("exception: ") + e.what());
+      sha = vtr::hash::Sha256File(bundle, 2ull * 1024 * 1024 * 1024, error).value_or("");
     } catch (...) {
+    }
+    // 1. Sabers.
+    if (wantSaber) {
+      try {
+        OnMain([this]() { SetProgress(Phase::Extracting, 0.2f, "Reading the saber from the bundle"); });
+        auto source = vtr::ExtractFromBundle(map, bundle, origin, sha, extract);
+        OnMain([this]() { SetProgress(Phase::Converting, 0.5f, "Converting the saber"); });
+        Trace::Step("convert");
+        r = vtr::Convert(map, source, options);
+        WriteParityExport(source, r);
+        DebugLog::Line("convert", std::string("saber finished: ") + vtr::ToString(r.status) + ", " +
+                                      std::to_string(r.packages.size()) + " preset(s)");
+        DebugLog::Conversion(map, source, r);
+      } catch (std::exception const& e) {
+        r.status = vtr::ConversionStatus::Failed;
+        r.report.Error("convert.exception", map.folderName, std::string("Saber conversion failed: ") + e.what());
+        DebugLog::Line("convert", std::string("saber exception: ") + e.what());
+      } catch (...) {
+        r.status = vtr::ConversionStatus::Failed;
+        r.report.Error("convert.exception", map.folderName, "Saber conversion failed (unknown error)");
+        DebugLog::Line("convert", "saber unknown exception");
+      }
+    }
+    // 2. Notes (VTR 0.2.0): a separate job; its failure never touches the saber presets.
+    if (wantNotes) {
+      vtr::ConversionResult n;
+      try {
+        OnMain([this]() { SetProgress(Phase::Extracting, 0.7f, "Reading note prefabs"); });
+        Trace::Step("notes");
+        auto notes = vtr::ExtractNotesFromBundle(map, bundle, origin, sha, extract);
+        Trace::Step("convert notes");
+        n = vtr::ConvertNotes(map, notes, options);
+        DebugLog::Line("notes", std::string("finished: ") + vtr::ToString(n.status) + ", " +
+                                    std::to_string(n.packages.size()) + " preset(s)");
+        DebugLog::Notes(map, notes, n);
+      } catch (std::exception const& e) {
+        n.status = vtr::ConversionStatus::Failed;
+        n.report.Error("notes.exception", map.folderName, std::string("Note conversion failed: ") + e.what());
+        DebugLog::Line("notes", std::string("exception: ") + e.what());
+      } catch (...) {
+        n.status = vtr::ConversionStatus::Failed;
+        n.report.Error("notes.exception", map.folderName, "Note conversion failed (unknown error)");
+      }
+      if (!wantSaber) {
+        r = std::move(n);
+      } else {
+        bool const saberOk = !r.packages.empty(), notesOk = !n.packages.empty();
+        r.report.Append(n.report);
+        for (auto& p : n.packages) r.packages.push_back(std::move(p));
+        for (auto& v : n.validations) r.validations.push_back(std::move(v));
+        if (saberOk && notesOk)
+          r.status = r.status == vtr::ConversionStatus::Success && n.status == vtr::ConversionStatus::Success
+                         ? vtr::ConversionStatus::Success
+                         : vtr::ConversionStatus::PartialSuccess;
+        else if (saberOk || notesOk)
+          r.status = vtr::ConversionStatus::PartialSuccess;
+      }
+    } else if (!wantSaber) {
       r.status = vtr::ConversionStatus::Failed;
-      r.report.Error("convert.exception", map.folderName, "Conversion failed (unknown error)");
-      DebugLog::Line("convert", "unknown exception");
+      r.report.Error("convert.nothing", map.folderName,
+                     map.HasCustomNotes() ? "This map only has custom notes, and note conversion is off in Config"
+                                          : "The map assigns nothing VTR can convert");
     }
     OnMain([this, map, r = std::move(r)]() mutable {
       status = Summary(r);

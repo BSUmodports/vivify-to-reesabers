@@ -1,7 +1,9 @@
 // Unit tests for the platform-independent VTR core. Run on Linux/macOS hosts
 // (CI and the vtr-parity harness); the same code is compiled into the Quest mod.
 
+#include <algorithm>
 #include <cmath>
+#include <set>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -1404,4 +1406,62 @@ int main() {
   }
   std::printf("\n%d checks, %d failures\n", gChecks, gFailures);
   return gFailures == 0 ? 0 : 1;
+}
+
+TEST(NoteAssignmentsParsed) {
+  auto doc = json::Parse(R"({"customData":{"customEvents":[
+    {"b":4,"t":"AssignObjectPrefab","d":{"colorNotes":{"track":"t1","asset":"assets/a2.prefab"}}},
+    {"b":0,"t":"AssignObjectPrefab","d":{"colorNotes":{"asset":"assets/arrow.prefab","anyDirectionAsset":"assets/dot.prefab",
+       "debrisAsset":"assets/debris.prefab"},"burstSliders":{"asset":"assets/head.prefab"},
+       "burstSliderElements":{"asset":"assets/link.prefab"},"bombNotes":{"asset":"assets/bomb.prefab"}}}]}})");
+  CHECK(doc.value.has_value());
+  index::MapEntry e;
+  index::CollectNoteAssignments(*doc.value, "Expert.dat", e.notes);
+  CHECK(e.notes.size() == 6);
+  CHECK(e.HasCustomNotes());
+  std::stable_sort(e.notes.begin(), e.notes.end(), [](auto const& a, auto const& b) { return a.beat < b.beat; });
+  auto arrow = e.PrimaryNote(index::NoteKind::Arrow);
+  CHECK(arrow && arrow->asset == "assets/arrow.prefab" && arrow->debrisAsset == "assets/debris.prefab");
+  CHECK(e.PrimaryNote(index::NoteKind::Bomb)->asset == "assets/bomb.prefab");
+  // Round trip through the index cache.
+  auto back = index::MapEntry::FromCacheJson(e.ToCacheJson());
+  CHECK(back && back->notes.size() == 6 && back->PrimaryNote(index::NoteKind::ChainLink)->asset == "assets/link.prefab");
+}
+
+TEST(NotesBecomeReeSabersNoteAndBombPresets) {
+  index::MapEntry map;
+  map.folderName = "f";
+  map.songName = "Notes";
+  NotesSource s;
+  auto add = [&](index::NoteKind k, std::string const& asset) {
+    NotePartSource p;
+    p.assignment.kind = k;
+    p.assignment.asset = asset;
+    p.prefab = Hand(asset);
+    s.parts.push_back(std::move(p));
+  };
+  add(index::NoteKind::Arrow, "assets/arrow.prefab");
+  add(index::NoteKind::ChainLink, "assets/link.prefab");
+  add(index::NoteKind::Bomb, "assets/bomb.prefab");
+  auto r = ConvertNotes(map, s, {});
+  CHECK(r.status == ConversionStatus::Success);
+  CHECK(r.packages.size() == 2 && r.validations.size() == 2 && r.validations[0].ok && r.validations[1].ok);
+  auto const& notes = r.packages[0].preset;
+  CHECK(notes.Find("RootSettings")->GetNumber("Type") == 7.0);
+  std::set<int> types;
+  for (auto const& root : notes.Find("Roots")->AsArray()) types.insert(static_cast<int>(root.GetNumber("Type").value()));
+  // Body (kept, empty), arrow + dot (no dot prefab: Vivify shows the arrow one), chain link + tail.
+  CHECK((types == std::set<int>{7, 8, 9, 11, 13}));
+  CHECK(r.packages[1].preset.Find("RootSettings")->GetNumber("Type") == 12.0);
+  // Note parts follow the note colour, not the saber colour.
+  std::string text = json::Write(notes);
+  CHECK(text.find("\"colorSource\":2") != std::string::npos || text.find("\"colorSource\": 2") != std::string::npos);
+  CHECK(text.find("\"colorSource\":1") == std::string::npos && text.find("\"colorSource\": 1") == std::string::npos);
+  // Nothing to convert.
+  CHECK(ConvertNotes(map, NotesSource{}, {}).status == ConversionStatus::Failed);
+  // The validator refuses a saber root inside a notes preset.
+  auto bad = reesabers::NewPackage("P", "P", "d", reesabers::kRootNotes);
+  reesabers::AddModule(bad, reesabers::kRootSaber, reesabers::GroupModule("g", {}, {}, {}));
+  bad.Finish();
+  CHECK(reesabers::Validate(bad.bytes).error.find("does not belong") != std::string::npos);
 }

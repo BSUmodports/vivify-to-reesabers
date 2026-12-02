@@ -4,6 +4,18 @@
 
 ---
 
+## v0.2.0 - unreleased (Vivify Notes -> Reenotes)
+
+* Added: **note conversion**. Maps that restyle their notes with Vivify (note, dot, chain and bomb prefabs) now convert into ReeSabers 0.4's own **Notes** and **Bomb** presets, next to the saber presets. "Reenotes" was confirmed to mean ReeSabers' Note/Bomb presets: no separate Reenotes mod exists
+  * Arrow notes, dot notes, chain heads and chain links (also used for the chain's last piece) go into one Notes preset; bombs into a Bomb preset. Without a separate dot prefab, dot notes use the arrow note's look, as in Vivify
+  * Parts Vivify tints follow your note colours; other parts keep the map's colours
+  * Same reader and model conversion as sabers (materials, textures, animations, built-in shapes, the 180 degree turn)
+  * Reported, not converted: cut debris prefabs (ReeSabers notes have no debris), and the map's note styles past the first one when it uses several on different tracks (ReeSabers gives every note one look)
+  * A separate job: if note conversion fails, the saber presets are unaffected
+* Added: maps with custom notes but no custom saber are listed and convertible too
+* Added: "Notes" switch in Config (on by default)
+* Added: dev builds log every note conversion to its own folder
+
 ## v0.1.0 - unreleased (authored by Blazer)
 
 * Added: shader/material conversion. Metallic, smoothness, transparency, culling, normal maps, glow (emission) maps, metallic maps and texture tiling carry over. Custom shader effects are approximated and listed

@@ -31,6 +31,7 @@ void Config::Load() {
   meshCountMode = v.GetString("meshCountMode").value_or("triangles") == "polygons" ? MeshCountMode::Polygons
                                                                                     : MeshCountMode::Triangles;
   if (auto const* t = v.Find("convertTrails"); t && t->IsBool()) convertTrails = t->AsBool();
+  if (auto const* x = v.Find("convertNotes"); x && x->IsBool()) convertNotes = x->AsBool();
   if (auto const* tt = v.Find("trailTextures"); tt && tt->IsBool()) trailTextures = tt->AsBool();
   if (auto const* u = v.Find("checkForUpdates"); u && u->IsBool()) checkForUpdates = u->AsBool();
   if (auto const* n = v.Find("nightlyUpdates"); n && n->IsBool()) nightlyUpdates = n->AsBool();
@@ -57,6 +58,7 @@ void Config::Save() const {
   vtr::json::Value v = vtr::json::Value::MakeObject();
   v.Set("meshCountMode", meshCountMode == MeshCountMode::Polygons ? "polygons" : "triangles");
   v.Set("convertTrails", convertTrails);
+  v.Set("convertNotes", convertNotes);
   v.Set("trailTextures", trailTextures);
   v.Set("checkForUpdates", checkForUpdates);
   v.Set("nightlyUpdates", nightlyUpdates);

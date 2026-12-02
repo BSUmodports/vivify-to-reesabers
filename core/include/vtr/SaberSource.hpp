@@ -154,6 +154,24 @@ struct SaberSource {
   static std::optional<SaberSource> FromJson(json::Value const& v, std::string& error);
 };
 
+// VTR 0.2.0: note prefabs read from a map's bundle, one per note kind
+// (arrow, dot, chain head, chain link, bomb), for ReeSabers' Note/Bomb presets.
+struct NotePartSource {
+  index::NoteAssignment assignment;
+  HandSource prefab;  // read the same way as a saber prefab
+};
+
+struct NotesSource {
+  std::string mapFolderName, songName, bundleFile, bundleSha256, bundleOrigin;
+  std::vector<NotePartSource> parts;
+  Report extraction;
+  NotePartSource const* Part(index::NoteKind kind) const {
+    for (auto const& p : parts)
+      if (p.assignment.kind == kind) return &p;
+    return nullptr;
+  }
+};
+
 json::Value ToJson(MeshData const& m);
 std::optional<MeshData> MeshFromJson(json::Value const& v, std::string& error);
 

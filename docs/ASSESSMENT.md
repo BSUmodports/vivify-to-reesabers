@@ -114,3 +114,13 @@ In-game feedback: trails were solid white sheets, textures looked wrong, models 
 
 The dev build is the same mod compiled with `VTR_BUILD_CHANNEL=dev` (`.github/workflows/dev.yml`), published as the rolling `dev` pre-release with `dev.json` (`vtr-nightly/1` plus channel, branch and subject). Its Developer section reads it through the same checked install path as the nightly updater (`RunBuildUpdate`).
 
+## 10. VTR 0.2.0: Vivify Notes -> Reenotes
+
+**Target, verified with the user:** a web search found no separate "Reenotes" project; the user confirmed the target is ReeSabers 0.4's own Note and Bomb presets ([BeatLeader announcement](https://www.patreon.com/beatleader/posts/ree-notes-174594350)). VTR writes them through the same ReeSabers adapter as sabers, as a separate job and separate packages, and does not invent a Reenotes schema.
+
+**Format (ReeSaber Studio, community, not authoritative):** a notes preset has `RootSettings.Type` 7 and one root per part: 7 body (shown on every note), 8 arrow, 9 dot, 10 chain head, 11 chain link, 13 chain tail; a bomb preset has type 12. Each part sits at the note's centre. The validator now accepts these roots and refuses parts in the wrong preset type.
+
+**Source:** Vivify's `AssignObjectPrefab` assigns `colorNotes.asset` (notes with a direction), `colorNotes.anyDirectionAsset` (dot notes), `burstSliders.asset` (chain heads), `burstSliderElements.asset` (chain links) and `bombNotes.asset`, each optionally on a track and with a `debrisAsset`. Vivify replaces the whole note with the prefab, so VTR leaves ReeSabers' body part empty and puts the arrow prefab in the arrow part (and the dot part when no dot prefab is given), the dot prefab in the dot part, chain heads in the head part and chain links in both the link and tail parts. Parts Vivify tints through `_Color` use ReeSabers colour source 2 (note colour). Debris and per-track styles cannot be expressed in ReeSabers and are reported.
+
+**Checked off-device:** of the 61 BeatSaver Vivify maps used for 0.1.0, all 27 that assign note prefabs converted their notes into valid Notes/Bomb packages (`vtr-parity extract`). Owed in game: N1 to N4 in VERIFICATION.md, in particular the note size and orientation.
+

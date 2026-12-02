@@ -192,4 +192,41 @@ void Conversion(vtr::index::MapEntry const& map, vtr::SaberSource const& source,
   }
 }
 
+void Notes(vtr::index::MapEntry const& map, vtr::NotesSource const& source, vtr::ConversionResult const& result) {
+  if (!Enabled()) return;
+  try {
+    std::lock_guard lock(gMutex);
+    fs::path dir = fs::path(Directory()) / "conversions" /
+                   (Stamp("%Y%m%d-%H%M%S") + "-notes-" + vtr::paths::Slug(map.folderName, 40, "map"));
+    std::error_code ec;
+    fs::create_directories(dir, ec);
+    std::ostringstream o;
+    o << "VTR " << Version() << " notes conversion of '" << map.folderName << "': " << vtr::ToString(result.status)
+      << ", " << result.packages.size() << " package(s)\n\n";
+    for (auto const& n : map.notes)
+      o << "assignment " << vtr::index::ToString(n.kind) << " '" << n.asset << "' track '" << n.track << "' beat " << n.beat
+        << " debris '" << n.debrisAsset << "' (" << n.difficultyFile << ")\n";
+    o << "\n";
+    for (auto const& p : source.parts) {
+      o << vtr::index::ToString(p.assignment.kind) << ": prefab '" << p.prefab.assetPath << "' found " << p.prefab.prefabFound
+        << ", " << p.prefab.parts.size() << " part(s)\n";
+      for (auto const& part : p.prefab.parts)
+        o << "  part '" << part.name << "' " << part.mesh.VertexCount() << " vertices, " << part.mesh.TriangleCount() << " triangles\n";
+      for (auto const& s : p.prefab.skippedRenderers) o << "  skipped " << s << "\n";
+      for (auto const& m : p.prefab.materials) DescribeMaterial(o, m, "  ");
+    }
+    o << "\nreport:\n";
+    for (auto const& d : result.report.diagnostics) o << "  " << d.code << " [" << d.subject << "] " << d.message << "\n";
+    for (auto const& p : result.report.properties) o << "  " << p.feature << " / " << p.property << ": " << p.detail << "\n";
+    std::string error;
+    vtr::paths::WriteFileAtomic(dir / "summary.txt", o.str(), error);
+    for (auto const& p : result.packages) {
+      vtr::paths::WriteFileAtomic(dir / p.fileName, p.bytes, error);
+      vtr::paths::WriteFileAtomic(dir / (p.fileName + ".preset.json"), vtr::json::Write(p.preset, true), error);
+    }
+    Line("notes", "note conversion details written to " + dir.string());
+  } catch (...) {
+  }
+}
+
 }  // namespace VTR::DebugLog

@@ -57,4 +57,10 @@ struct ConversionResult {
 
 ConversionResult Convert(index::MapEntry const& map, SaberSource const& source, ConvertOptions const& options);
 
+// VTR 0.2.0, "Vivify Notes -> Reenotes": the target is ReeSabers 0.4's own
+// Note and Bomb presets (confirmed with the user; no separate "Reenotes" mod
+// was found). Makes up to two packages: a Notes preset (arrow, dot, chain
+// head/link/tail parts) and a Bomb preset. A separate job from Convert().
+ConversionResult ConvertNotes(index::MapEntry const& map, NotesSource const& source, ConvertOptions const& options);
+
 }  // namespace vtr

@@ -5,10 +5,10 @@
   "id": "vtr",
   "modloader": "Scotland2",
   "author": "trail-b1az3r",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "packageId": "com.beatgames.beatsaber",
   "packageVersion": "1.40.8_7379",
-  "description": "Finds installed Vivify maps with custom sabers and converts their saber models, trails, materials, colours and supported animations into ReeSabers presets, on your Quest. Needs Vivify-Quest and ReeSabers 0.4.0 or newer.",
+  "description": "Finds installed Vivify maps with custom sabers or notes and converts their saber models, trails, materials, colours and supported animations into ReeSabers presets, and their custom notes, chains and bombs into ReeSabers Note and Bomb presets, on your Quest. Needs Vivify-Quest and ReeSabers 0.4.0 or newer.",
   "dependencies": [
     {
       "version": "^6.4.2",
