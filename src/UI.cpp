@@ -151,6 +151,26 @@ void LeftViewController::DidActivate(bool firstActivation, bool, bool) {
       Config::Get().checkForUpdates = v;
       Config::Get().Save();
     });
+    // Crash-recovery switches. VTR turns one off by itself if a conversion
+    // crashed in that step; turn it back on here.
+    BSML::Lite::AddHoverHint(
+        BSML::Lite::CreateToggle(parent, "Read unreadable meshes", config.useReadableCopy,
+                                 [](bool v) {
+                                   Config::Get().useReadableCopy = v;
+                                   Config::Get().Save();
+                                 })->get_gameObject(),
+        "Uses a temporary readable copy of the map's bundle so saber models can be read. Off: only meshes the map "
+        "author made readable convert.");
+    BSML::Lite::AddHoverHint(BSML::Lite::CreateToggle(parent, "Read textures", config.readTextures,
+                                                      [](bool v) {
+                                                        Config::Get().readTextures = v;
+                                                        Config::Get().Save();
+                                                      })->get_gameObject(),
+                             "Embed the map's saber and trail textures in the preset.");
+    BSML::Lite::CreateToggle(parent, "Show 3D preview", config.showPreview, [](bool v) {
+      Config::Get().showPreview = v;
+      Config::Get().Save();
+    });
 
     Text(parent, "Export Settings", 5, true);
     Text(parent,
@@ -354,7 +374,7 @@ void RightViewController::Refresh() {
   auto const* r = c.result ? &*c.result : nullptr;
   if (r != gRight.shownResult) {
     gRight.shownResult = r;
-    if (r) Preview::Show(gRight.previewAnchor, r->preview);
+    if (r && Config::Get().showPreview) Preview::Show(gRight.previewAnchor, r->preview);
     else Preview::Clear();
   }
   bool hasModel = r && !r->preview.empty();

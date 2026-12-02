@@ -32,6 +32,8 @@ Mark each with date, VTR commit, Vivify-Quest and ReeSabers versions.
 | R4 | Try On refuses to overwrite a user preset with the same file name; reinstall over VTR's own preset works; a failed install leaves nothing behind | not yet run |
 | C4 | Maps whose meshes are not Read/Write enabled now convert a model (first in-game test: every map came out trail-only) | fix in place, re-test owed |
 | C5 | Trail and model show the map's texture instead of flat white (first in-game test: flat white) | fix in place, re-test owed |
+| S1 | Game starts reliably with VTR installed (report: up to 10 tries). VTR now sets custom-types' 1.40.8 liveness switch itself; cause not confirmed without a crash log | needs logs |
+| S2 | Convert no longer crashes (report: every conversion crashed, even simple sabers). GPU texture readback removed, all main-thread steps guarded, crash trail + auto-recovery added | re-test owed |
 | F1 | Trail and model performance in a Vivify map stays within the shown estimate's order of magnitude | not yet run |
 
 If R1 fails, fix the format in `core/src/ReeSabers.cpp` only and update `kFormatVerifiedInGame`. If R3 fails, keep the message that a restart may be needed and look for a documented ReeSabers refresh path; do not fake one.

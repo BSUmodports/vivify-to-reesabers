@@ -6,6 +6,7 @@
 #include "VTR/BundleExtractor.hpp"
 #include "VTR/Common.hpp"
 #include "VTR/Config.hpp"
+#include "VTR/Trace.hpp"
 #include "bsml/shared/BSML/MainThreadScheduler.hpp"
 #include "songcore/shared/SongCore.hpp"
 #include "vtr/Hash.hpp"
@@ -17,7 +18,19 @@ namespace fs = std::filesystem;
 namespace VTR {
 
 namespace {
-void OnMain(std::function<void()> f) { BSML::MainThreadScheduler::Schedule(std::move(f)); }
+// Every main-thread step is guarded: an exception escaping a scheduled
+// callback would otherwise take the game down.
+void OnMain(std::function<void()> f) {
+  BSML::MainThreadScheduler::Schedule([f = std::move(f)]() {
+    try {
+      f();
+    } catch (std::exception const& e) {
+      Controller::Get().Fail(e.what());
+    } catch (...) {
+      Controller::Get().Fail("unknown error");
+    }
+  });
+}
 
 std::string Summary(vtr::ConversionResult const& r) {
   std::string s;
@@ -53,8 +66,53 @@ void Controller::Unsubscribe(void* key) { listeners_.erase(key); }
 
 void Controller::Notify() {
   auto copy = listeners_;
-  for (auto& [key, fn] : copy)
-    if (fn) fn();
+  for (auto& [key, fn] : copy) {
+    if (!fn) continue;
+    try {
+      fn();
+    } catch (std::exception const& e) {
+      Log.error("menu refresh failed: {}", e.what());
+    } catch (...) {
+      Log.error("menu refresh failed (unknown error)");
+    }
+  }
+}
+
+void Controller::Fail(std::string const& what) {
+  Log.error("VTR step failed: {}", what);
+  status = "Failed: " + what;
+  install = {};
+  Trace::End();
+  SetProgress(Phase::Idle, 1.0f, "Failed");
+}
+
+void Controller::RecoverFromPreviousCrash() {
+  std::error_code ec;
+  fs::remove_all(fs::path(kDataDir) / "work", ec);  // copies left by a crashed run
+  auto step = Trace::UnfinishedStep();
+  if (!step) return;
+  auto& config = Config::Get();
+  std::string turnedOff;
+  auto starts = [&](char const* p) { return step->rfind(p, 0) == 0; };
+  if (starts("texture") && config.readTextures) {
+    config.readTextures = false;
+    turnedOff = "Read textures";
+  } else if (starts("preview") && config.showPreview) {
+    config.showPreview = false;
+    turnedOff = "Show 3D preview";
+  } else if ((starts("load bundle (readable copy)") || starts("load prefab") || starts("read mesh") ||
+              starts("unload bundle") || starts("make readable copy")) &&
+             config.useReadableCopy) {
+    config.useReadableCopy = false;
+    turnedOff = "Read unreadable meshes";
+  }
+  if (!turnedOff.empty()) config.Save();
+  previousCrash = "The last conversion crashed the game during: " + *step + "." +
+                  (turnedOff.empty() ? std::string(" Please send VTR's log and convert-trace.txt.")
+                                     : " VTR turned off \"" + turnedOff + "\" in Config so you can keep converting; "
+                                       "please send VTR's log and convert-trace.txt.");
+  Log.error("{}", previousCrash);
+  Trace::Acknowledge();
 }
 
 void Controller::SetProgress(Phase phase, float fraction, std::string label) {
@@ -103,6 +161,7 @@ bool Controller::CanTryOn() const { return TryOnBlocker().empty(); }
 
 std::vector<vtr::Diagnostic> Controller::Problems() const {
   std::vector<vtr::Diagnostic> out;
+  if (!previousCrash.empty()) out.push_back({vtr::Severity::Error, "crash", "Previous conversion", previousCrash});
   if (env) {
     if (!env->GameSupported()) out.push_back({vtr::Severity::Error, "env.game", "Beat Saber", env->GameMessage()});
     if (!env->vivifyVersion)
@@ -172,11 +231,14 @@ void Controller::StartConvert() {
   bool wantTrails = Config::Get().convertTrails;
   install = {};
   status = "Converting " + map.DisplayName() + "...";
+  bool const useCopy = Config::Get().useReadableCopy;
+  Trace::Begin(map.folderName);
   SetProgress(Phase::Hashing, 0.0f, "Reading bundle");
 
   // 1. Hash the bundle off the UI thread (provenance).
-  std::thread([this, map, bundle, origin, wantTrails]() {
+  std::thread([this, map, bundle, origin, wantTrails, useCopy]() {
     std::string error;
+    Trace::Step("hash bundle");
     auto sha = vtr::hash::Sha256File(bundle, 2ull * 1024 * 1024 * 1024, error);
     // Map bundles almost never have readable meshes, so Unity would refuse to
     // hand over their vertices. Make a VTR-owned copy with every Mesh marked
@@ -185,11 +247,19 @@ void Controller::StartConvert() {
     fs::path copy = fs::path(kDataDir) / "work" /
                     (vtr::paths::Slug(map.folderName, 48, "map") + "-" + sha.value_or("nohash").substr(0, 12) + ".vivify");
     vtr::unity::BundleSummary summary;
-    try {
-      summary = vtr::unity::MakeReadableCopy(bundle, copy);
-    } catch (std::exception const& e) {
-      summary.ok = false;
-      summary.error = e.what();
+    if (useCopy) {
+      Trace::Step("make readable copy");
+      try {
+        summary = vtr::unity::MakeReadableCopy(bundle, copy);
+      } catch (std::exception const& e) {
+        summary.ok = false;
+        summary.error = e.what();
+      } catch (...) {
+        summary.ok = false;
+        summary.error = "unknown error";
+      }
+    } else {
+      summary.error = "turned off in Config";
     }
     Log.info("Readable copy of {}: ok={} meshes={} patched={} alreadyReadable={} unlocated={} {}", bundle.string(),
              summary.ok, summary.meshes, summary.meshesPatched, summary.meshesAlreadyReadable,
@@ -211,6 +281,7 @@ void Controller::StartConvert() {
                                  std::to_string(summary.meshesWithoutTypeTree) +
                                      " mesh(es) could not be marked readable (the bundle has no type information)");
         SetProgress(Phase::Converting, 0.66f, "Converting");
+        Trace::Step("convert");
         // 3. Convert off the UI thread.
         std::thread([this, map, source = std::move(source), wantTrails]() {
           vtr::ConvertOptions options;
@@ -223,12 +294,17 @@ void Controller::StartConvert() {
           } catch (std::exception const& e) {
             r.status = vtr::ConversionStatus::Failed;
             r.report.Error("convert.exception", map.folderName, std::string("Conversion failed: ") + e.what());
+          } catch (...) {
+            r.status = vtr::ConversionStatus::Failed;
+            r.report.Error("convert.exception", map.folderName, "Conversion failed (unknown error)");
           }
           OnMain([this, map, r = std::move(r)]() mutable {
             status = Summary(r);
             resultMap = map.folderName;
             result = std::move(r);
-            SetProgress(Phase::Idle, 1.0f, status);
+            Trace::Step("preview");
+            SetProgress(Phase::Idle, 1.0f, status);  // the menu refresh builds the preview
+            Trace::End();
           });
         }).detach();
       });
@@ -248,7 +324,16 @@ void Controller::StartTryOn() {
     vtr::OutputStore store(vtr::reesabers::kPresetsDir, kDataDir);
     std::vector<vtr::OutputStore::InstallResult> done;
     for (auto const& pkg : packages) {
-      auto r = store.Install(pkg, map);
+      vtr::OutputStore::InstallResult r;
+      try {
+        r = store.Install(pkg, map);
+      } catch (std::exception const& e) {
+        r.ok = false;
+        r.error = e.what();
+      } catch (...) {
+        r.ok = false;
+        r.error = "unknown error";
+      }
       if (!r.ok) {
         state.ok = false;
         state.message = pkg.fileName + ": " + r.error;

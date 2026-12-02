@@ -17,6 +17,7 @@
 #include "vtr/Metrics.hpp"
 #include "vtr/OutputStore.hpp"
 #include "vtr/Paths.hpp"
+#include "vtr/Png.hpp"
 #include "vtr/UnityBundle.hpp"
 #include "vtr/ReeSabers.hpp"
 #include "vtr/Version.hpp"
@@ -624,7 +625,7 @@ void Be64(std::string& s, uint64_t v) {
 // A version-22 serialized file holding one Mesh object whose type tree is
 // { m_Name: string, m_Tris: vector<int>, m_IsReadable: bool (aligned), m_KeepVertices: bool }.
 // Returns the file and the offset of the m_IsReadable byte.
-std::pair<std::string, size_t> SyntheticMeshFile(uint8_t readable) {
+std::pair<std::string, size_t> SyntheticMeshFile(uint8_t readable, uint32_t classId = 43) {
   std::string strings;
   auto str = [&](char const* t) {
     uint32_t off = static_cast<uint32_t>(strings.size());
@@ -650,7 +651,7 @@ std::pair<std::string, size_t> SyntheticMeshFile(uint8_t readable) {
   Le32(meta, 13);   // target platform
   meta.push_back(1);  // type tree present
   Le32(meta, 1);    // one type
-  Le32(meta, 43);   // Mesh
+  Le32(meta, classId);  // 43 Mesh, 28 Texture2D (same tree shape is enough here)
   meta.push_back(0);  // stripped
   meta += std::string("\xff\xff", 2);  // script type index -1
   meta += std::string(16, '\0');         // type hash
@@ -751,12 +752,40 @@ TEST(MeshesMarkedReadableInBundleCopy) {
   b.nodes = {{0, ready.size(), 4, "CAB-x"}};
   auto r2 = unity::MarkMeshesReadable(b);
   CHECK(r2.meshes == 1 && r2.meshesAlreadyReadable == 1 && r2.meshesPatched == 0);
+  // Texture2D flags are set too.
+  auto [tex, texAt] = SyntheticMeshFile(0, 28);
+  unity::Archive c = a;
+  c.data.assign(tex.begin(), tex.end());
+  c.nodes = {{0, tex.size(), 4, "CAB-t"}};
+  auto r3 = unity::MarkMeshesReadable(c);
+  CHECK(r3.textures == 1 && r3.texturesPatched == 1 && r3.meshes == 0 && c.data[texAt] == 1);
+  // Streamed writer produces the same bytes as the in-memory one.
+  CHECK(unity::WriteArchiveFile(c, t.path / "streamed.vivify", err));
+  auto mem = unity::WriteArchive(c);
+  CHECK(paths::ReadFileBounded(t.path / "streamed.vivify", 1 << 26, err) == std::string(mem.begin(), mem.end()));
   // Not a bundle / truncated.
   WriteText(t.path / "junk.vivify", "UnityFS\0garbage");
   CHECK(!unity::MakeReadableCopy(t.path / "junk.vivify", t.path / "junk.out").ok);
   CHECK(!fs::exists(t.path / "junk.out"));
   WriteText(t.path / "short.vivify", std::string(bytes.begin(), bytes.begin() + bytes.size() / 2));
   CHECK(!unity::MakeReadableCopy(t.path / "short.vivify", t.path / "short.out").ok);
+}
+
+TEST(PngEncoderAndDownscale) {
+  std::string px(3 * 2 * 4, '\0');
+  for (size_t i = 0; i < px.size(); i++) px[i] = static_cast<char>(i * 9);
+  std::string png = png::EncodeRgba(3, 2, reinterpret_cast<uint8_t const*>(px.data()));
+  CHECK(png.compare(0, 8, std::string("\x89PNG\r\n\x1a\n", 8)) == 0);
+  CHECK(png.find("IHDR") == 12 && png.find("IEND") != std::string::npos);
+  CHECK(png == png::EncodeRgba(3, 2, reinterpret_cast<uint8_t const*>(px.data())));  // deterministic
+  std::string big(4 * 4 * 4, '\0');
+  for (size_t i = 0; i < 16; i++) big[i * 4] = static_cast<char>(i < 8 ? 0 : 200);  // top half 0, bottom 200
+  uint32_t w = 0, h = 0;
+  std::string small;
+  CHECK(png::Downscale(4, 4, reinterpret_cast<uint8_t const*>(big.data()), 2, w, h, small));
+  CHECK(w == 2 && h == 2 && small.size() == 16);
+  CHECK(static_cast<uint8_t>(small[0]) == 0 && static_cast<uint8_t>(small[8]) == 200);
+  CHECK(!png::Downscale(4, 4, reinterpret_cast<uint8_t const*>(big.data()), 4, w, h, small));
 }
 
 int main() {

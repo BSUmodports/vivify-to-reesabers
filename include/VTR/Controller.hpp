@@ -37,6 +37,12 @@ class Controller {
  public:
   static Controller& Get();
 
+  // At startup: if the previous conversion crashed (unfinished trace), record
+  // where, switch that step off and clean VTR's work folder.
+  void RecoverFromPreviousCrash();
+  // A main-thread step threw: report it and return to Idle.
+  void Fail(std::string const& what);
+
   // Main thread only.
   void RefreshEnvironment();
   void StartIndex();
@@ -68,6 +74,7 @@ class Controller {
   Progress progress;
   UpdateInfo update;
   std::string status = "Press Index to find Vivify maps with custom sabers.";
+  std::string previousCrash;  // "" when the last conversion finished
 
  private:
   void Notify();

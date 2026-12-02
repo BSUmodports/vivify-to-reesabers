@@ -12,6 +12,11 @@ struct Config {
   MeshCountMode meshCountMode = MeshCountMode::Triangles;
   bool convertTrails = true;
   bool checkForUpdates = true;
+  // Crash-recovery switches: turned off automatically when a conversion
+  // crashed in that step, and back on by the player in Config.
+  bool readTextures = true;
+  bool useReadableCopy = true;
+  bool showPreview = true;
 
   static Config& Get();
   void Load();
