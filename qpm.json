@@ -28,7 +28,7 @@
     {"id": "bs-cordl", "versionRange": "4008.*", "additionalData": {}},
     {"id": "custom-types", "versionRange": "^0.18.4", "additionalData": {}},
     {"id": "bsml", "versionRange": "^0.4.55", "additionalData": {}},
-    {"id": "songcore", "versionRange": "^1.1.26", "additionalData": {}},
+    {"id": "songcore", "versionRange": "~1.1.26", "additionalData": {}},
     {"id": "web-utils", "versionRange": "^0.6.8", "additionalData": {}},
     {"id": "paper2_scotland2", "versionRange": "^4.6.4", "additionalData": {}},
     {"id": "scotland2", "versionRange": "^0.1.6", "additionalData": {"includeQmod": false}}
