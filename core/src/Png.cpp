@@ -1,5 +1,7 @@
 #include "vtr/Png.hpp"
 
+#include <cstring>
+
 #include <algorithm>
 
 #include "vtr/Hash.hpp"
@@ -82,17 +84,39 @@ TrailTextureFix PrepareTrailTexture(std::string& rgba) {
   size_t const n = rgba.size() / 4;
   if (n == 0) return TrailTextureFix::Invisible;
   auto px = [&](size_t i, int c) { return static_cast<unsigned>(static_cast<uint8_t>(rgba[i * 4 + c])); };
-  unsigned maxAlpha = 0;
-  for (size_t i = 0; i < n; i++) maxAlpha = std::max(maxAlpha, px(i, 3));
+  unsigned maxAlpha = 0, minAlpha = 255;
+  for (size_t i = 0; i < n; i++) {
+    maxAlpha = std::max(maxAlpha, px(i, 3));
+    minAlpha = std::min(minAlpha, px(i, 3));
+  }
   TrailTextureFix fix = TrailTextureFix::Unchanged;
-  if (maxAlpha < 16) {
+  if (maxAlpha < 16 || minAlpha > 240) {
     for (size_t i = 0; i < n; i++) rgba[i * 4 + 3] = static_cast<char>(std::max({px(i, 0), px(i, 1), px(i, 2)}));
     fix = TrailTextureFix::AlphaFromBrightness;
   }
   double visible = 0;
   for (size_t i = 0; i < n; i++) visible += std::max({px(i, 0), px(i, 1), px(i, 2)}) / 255.0 * px(i, 3) / 255.0;
-  if (visible / static_cast<double>(n) < 0.02) return TrailTextureFix::Invisible;
+  if (visible / static_cast<double>(n) < 0.002) return TrailTextureFix::Invisible;
   return fix;
+}
+
+void RelayTrailForReeSabers(std::string& rgba, uint32_t& width, uint32_t& height) {
+  // out(row r, col c) = in(row h-1-c, col w-1-r); out is h wide, w high.
+  uint32_t const w = width, h = height;
+  std::string out(rgba.size(), '\0');
+  for (uint32_t r = 0; r < w; r++)
+    for (uint32_t c = 0; c < h; c++)
+      std::memcpy(out.data() + (static_cast<size_t>(r) * h + c) * 4,
+                  rgba.data() + (static_cast<size_t>(h - 1 - c) * w + (w - 1 - r)) * 4, 4);
+  rgba.swap(out);
+  width = h;
+  height = w;
+}
+
+std::string AlphaAsGrey(std::string const& rgba) {
+  std::string out(rgba.size(), '\0');
+  for (size_t i = 0; i + 3 < rgba.size(); i += 4) out[i] = out[i + 1] = out[i + 2] = out[i + 3] = rgba[i + 3];
+  return out;
 }
 
 }  // namespace vtr::png

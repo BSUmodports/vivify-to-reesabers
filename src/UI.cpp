@@ -35,6 +35,7 @@
 #include "VTR/Common.hpp"
 #include "VTR/Config.hpp"
 #include "VTR/Controller.hpp"
+#include "VTR/DebugLog.hpp"
 #include "VTR/Preview.hpp"
 #include "VTR/UpdateCheck.hpp"
 #include "bsml/shared/BSML/MainThreadScheduler.hpp"
@@ -144,6 +145,7 @@ std::string Count(size_t n) {
 // --------------------------------------------------------------------------- left
 struct LeftWidgets {
   float width = 60;
+  HMUI::CurvedTextMeshPro* devInfo = nullptr;  // dev builds: the dev build last seen
   GameObject* errorsHeader = nullptr;
   HMUI::CurvedTextMeshPro* errors = nullptr;
 } gLeft;
@@ -304,10 +306,63 @@ void LeftViewController::DidActivate(bool firstActivation, bool, bool) {
     }));
 
     Text(parent, "Export Settings", 5, true, W);
+    BSML::Lite::AddHoverHint(row(BSML::Lite::CreateToggle(parent, "Turn saber 180\u00b0 (Z)", config.turnSaber,
+                                                          [](bool v) {
+                                                            Config::Get().turnSaber = v;
+                                                            Config::Get().Save();
+                                                          })),
+                             "Converted models showed upside down in ReeSabers. On: the saber is turned 180 degrees "
+                             "around its blade, as players did by hand. Turn off if it is upside down now.");
+    BSML::Lite::AddHoverHint(row(BSML::Lite::CreateToggle(parent, "Re-lay trail texture", config.relayTrailTextures,
+                                                          [](bool v) {
+                                                            Config::Get().relayTrailTextures = v;
+                                                            Config::Get().Save();
+                                                          })),
+                             "Beat Saber trails run their texture along the trail, ReeSabers' across it. On: the "
+                             "texture is turned to match. Turn off if trail textures look sideways.");
     Text(parent,
          "<color=#bbbbbb>Color and Original export arrive in VTR 0.4.0. Until then, use Try On in the Output panel to "
          "install a converted preset into ReeSabers.</color>",
          3, false, W);
+
+    if (DebugLog::IsDevBuild()) {
+      Text(parent, "<color=#ff9f1a>Developer</color>", 5, true, W);
+      BSML::Lite::AddHoverHint(row(BSML::Lite::CreateToggle(parent, "Debug logging", config.debugLogging,
+                                                            [](bool v) {
+                                                              Config::Get().debugLogging = v;
+                                                              Config::Get().Save();
+                                                              DebugLog::Line("config", v ? "debug logging on" : "debug logging off");
+                                                            })),
+                               "Logs everything VTR does and every conversion in detail to Mods/VTR/logs "
+                               "(vtr-debug.txt, and a folder per conversion with the presets made).");
+      BSML::Lite::AddHoverHint(row(BSML::Lite::CreateToggle(parent, "Auto-install dev", config.devAutoInstall,
+                                                            [](bool v) {
+                                                              Config::Get().devAutoInstall = v;
+                                                              Config::Get().Save();
+                                                            })),
+                               "Install a newer dev build by itself when this menu opens (next launch).");
+      BSML::Lite::AddHoverHint(row(BSML::Lite::CreateToggle(parent, "Use nightly", config.devUseNightly,
+                                                            [](bool v) {
+                                                              Config::Get().devUseNightly = v;
+                                                              Config::Get().Save();
+                                                              Controller::Get().DevUpdate(UpdateAction::CheckOnly);
+                                                            })),
+                               "Take builds from the nightly release instead of the dev branch's.");
+      auto* buttons = Group(BSML::Lite::CreateHorizontalLayoutGroup(parent), 1.0f, W);
+      SetHeight(buttons->get_gameObject(), 8, W);
+      BSML::Lite::CreateUIButton(buttons->get_transform(), "Check", []() {
+        if (!Controller::Get().devBusy) Controller::Get().DevUpdate(UpdateAction::CheckOnly);
+      });
+      BSML::Lite::AddHoverHint(BSML::Lite::CreateUIButton(buttons->get_transform(), "Install",
+                                                          []() {
+                                                            if (!Controller::Get().devBusy)
+                                                              Controller::Get().DevUpdate(UpdateAction::InstallLatest);
+                                                          })
+                                   ->get_gameObject(),
+                               "Install the latest dev build now, even an unreleased or older one, unless it is the "
+                               "build you are running. Takes effect next launch; the current one is backed up.");
+      gLeft.devInfo = Text(parent, "", 3, false, W, 16);
+    }
 
     gLeft.errorsHeader = Text(parent, "Errors", 5, true, W)->get_gameObject();
     gLeft.errors = Text(parent, "", 3, false, W);
@@ -323,6 +378,19 @@ void LeftViewController::OnDestroy() {
 
 void LeftViewController::Refresh() {
   if (!gLeft.errors) return;
+  if (gLeft.devInfo) {
+    auto const& c = Controller::Get();
+    auto const& d = c.dev;
+    std::string text = "<color=#ff9f1a>Running " + (BuildCommit().empty() ? std::string("a local build") : BuildCommit().substr(0, 7)) +
+                       " from '" + c.DevTag() + "' updates</color>\n";
+    if (!d.commit.empty()) {
+      text += "Latest: " + d.commit.substr(0, 7) + (d.branch.empty() ? "" : " on " + d.branch);
+      if (!d.subject.empty()) text += "\n<color=#bbbbbb>" + d.subject + "</color>";
+      text += "\n";
+    }
+    text += c.devBusy ? "Working..." : d.message;
+    gLeft.devInfo->set_text(text);
+  }
   auto problems = Controller::Get().Problems();
   gLeft.errorsHeader->SetActive(!problems.empty());
   gLeft.errors->get_gameObject()->SetActive(!problems.empty());
@@ -377,7 +445,8 @@ void MainViewController::DidActivate(bool firstActivation, bool, bool) {
     track->set_color(Color(0.1f, 0.1f, 0.1f, 0.85f));
     SetHeight(track->get_gameObject(), 2.0f, 70.0f);
     auto* fill = BSML::Lite::CreateImage(track->get_transform(), white);
-    fill->set_color(Color(0.2f, 0.75f, 1.0f, 1.0f));
+    // Dev builds: orange accent instead of the standard blue.
+    fill->set_color(DebugLog::IsDevBuild() ? Color(1.0f, 0.62f, 0.1f, 1.0f) : Color(0.2f, 0.75f, 1.0f, 1.0f));
     gMain.progressFill = fill->get_rectTransform();
     gMain.progressFill->set_anchorMin(Vector2(0, 0));
     gMain.progressFill->set_anchorMax(Vector2(0, 1));
@@ -421,7 +490,8 @@ void MainViewController::Refresh() {
   auto& c = Controller::Get();
   bool update = c.update.available;
   std::string build = BuildCommit().empty() ? std::string() : " <size=70%>(" + BuildCommit().substr(0, 7) + ")</size>";
-  std::string line = "VTR v" + Version() + build + (update ? "  (v" + c.update.latestVersion + " available)" : "");
+  std::string badge = DebugLog::IsDevBuild() ? "<color=#ff9f1a>DEV</color> " : "";
+  std::string line = badge + "VTR v" + Version() + build + (update ? "  (v" + c.update.latestVersion + " available)" : "");
   if (!c.nightly.message.empty())
     line += "\n<size=60%><color=" + std::string(c.nightly.installed ? "#7fff7f>" : "#ffd060>") + c.nightly.message +
             "</color></size>";
@@ -615,7 +685,8 @@ void RightViewController::Refresh() {
 // =========================================================================== Flow
 void VTRFlowCoordinator::DidActivate(bool firstActivation, bool, bool) {
   if (firstActivation) {
-    SetTitle("VTR - Vivify to ReeSabers", HMUI::ViewController::AnimationType::None);
+    SetTitle(DebugLog::IsDevBuild() ? "VTR Dev - Vivify to ReeSabers" : "VTR - Vivify to ReeSabers",
+             HMUI::ViewController::AnimationType::None);
     set_showBackButton(true);
     left = BSML::Helpers::CreateViewController<LeftViewController*>();
     main = BSML::Helpers::CreateViewController<MainViewController*>();
@@ -634,7 +705,8 @@ void VTRFlowCoordinator::BackButtonWasPressed(HMUI::ViewController*) {
 }
 
 void Register() {
-  BSML::Register::RegisterMainMenu<VTRFlowCoordinator*>("VTR", "Convert Vivify map sabers into ReeSabers presets");
+  BSML::Register::RegisterMainMenu<VTRFlowCoordinator*>(DebugLog::IsDevBuild() ? "VTR Dev" : "VTR",
+                                                       "Convert Vivify map sabers into ReeSabers presets");
 }
 
 }  // namespace VTR::UI

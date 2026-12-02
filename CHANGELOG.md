@@ -34,6 +34,20 @@
 * Removed: the "Read meshes" switch (nothing to switch any more). Switches crash recovery turned off are turned back on once
 * Checked on real Vivify maps from BeatSaver: all 16 (of 61 downloaded) that assign a saber and ship a bundle convert, and all 117 saber parts and every embedded texture match what UnityPy reads from the same bundle
 
+### 0.1.0 fixes, round 5: in-game test feedback, and the dev build
+
+* Fixed (needs re-testing): converted trails showing as a solid white sheet. VTR set the trail's glow to full, which blooms the whole trail white; ReeSabers' own presets keep it at 0. Trails without a texture now fade along their length like Beat Saber's
+* Fixed (needs re-testing): trail textures with no transparency (white shapes on black, made for additive blending, like Aether's and Get Your Wish's) now have their black made see-through, and also go in ReeSabers' opacity texture slot
+* Fixed (needs re-testing): trail textures looking sideways. Beat Saber runs a trail texture along the trail, ReeSabers across it, so VTR turns the texture to match (Export Settings > "Re-lay trail texture" to turn off)
+* Fixed: Get Your Wish's text trail was left out as "too dark"; it is kept now
+* Fixed (needs re-testing): converted models upside down in ReeSabers. The whole saber is now turned 180 degrees around its blade, as players did by hand (Export Settings > "Turn saber 180" to turn off)
+* Note: Aether's saber has no texture in the map itself: its look comes from a "Gemstone" shader that ReeSabers cannot run, so it converts in your saber colour
+* Added: **VTR Dev**, a dev build of the mod. Everything in the standard mod, plus:
+  * Debug logging (on by default): everything VTR does goes to Mods/VTR/logs/vtr-debug.txt, and every conversion gets its own folder with a full summary (objects, meshes, materials, shaders, textures, animations, every report line), the source data and the presets it made
+  * Dev updates in a Developer section: Check, Install (any published dev build, including unreleased ones, unless it is the one running), "Auto-install dev" and "Use nightly" options
+  * An orange "DEV" look: badge on the version line, orange progress bar, "VTR Dev" menu button
+  * Built by the new "Dev build" workflow on pushes to the dev and claude/... branches, published as the rolling "dev" pre-release
+
 ### Nightly auto-updater
 
 * Added: nightly auto-updater. Nightly builds check the rolling "nightly" pre-release when the menu opens; if a newer build exists it is downloaded, checked (SHA-256, mod id, game version 1.40.8, library, installed dependency versions) and put in place for the next game launch. The previous version is kept in Mods/VTR/backup. Turn it off with "Nightly updates" in Config (on by default in nightly builds, off in stable releases; builds you compile yourself never update)

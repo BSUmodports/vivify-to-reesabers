@@ -78,6 +78,11 @@ class Controller {
   Progress progress;
   UpdateInfo update;
   NightlyResult nightly;  // nightly auto-update outcome this session
+  // Dev builds: the dev (or nightly) build last seen, and actions on it.
+  BuildUpdate dev;
+  bool devBusy = false, devChecked = false;
+  std::string DevTag() const;
+  void DevUpdate(UpdateAction action);
   std::string status = "Looking for Vivify maps with custom sabers...";
   std::string previousCrash;  // "" when the last conversion finished
   int indexGeneration = 0;    // increases each time an index finishes

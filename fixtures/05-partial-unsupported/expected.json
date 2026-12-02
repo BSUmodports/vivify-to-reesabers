@@ -4,7 +4,7 @@
   "packages": [
     {
       "file": "VTR_Partial_R.reesaber",
-      "presetSha256": "11f61b111599f23140619efeff93d9bf45fc685f04567d7a2605ed6ec9d84c20",
+      "presetSha256": "67f803981f57b5ce3dd38b36445e082bb9e192fb323164d78433a408793bdb05",
       "geometry": [
         {
           "name": "geometry/right-0.glb",
@@ -12,9 +12,9 @@
         }
       ],
       "textures": [],
-      "modules": 2,
+      "modules": 3,
       "trails": 1,
-      "groups": 0
+      "groups": 1
     }
   ],
   "metrics": {
@@ -59,7 +59,8 @@
     "trail:trailDuration:approximated",
     "trail:trailGranularity:approximated",
     "trail:trailTopPos/trailBottomPos:approximated",
-    "trail:trail material:approximated"
+    "trail:trail material:approximated",
+    "model:orientation:approximated"
   ],
   "index": {
     "eligible": true,

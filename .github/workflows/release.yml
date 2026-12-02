@@ -79,9 +79,18 @@ jobs:
       - uses: Fernthedev/qpm-action@476c7ba32d6a817b215151ba61cba3fd0e697359 # v1
         with:
           workflow_token: ${{ secrets.GITHUB_TOKEN }}
-          restore: true
+          restore: false
           resolve_ndk: true
           cache: false
+      # qpackages.com sometimes times out: restore with retries.
+      - name: qpm restore (with retries)
+        run: |
+          for i in 1 2 3 4; do
+            if qpm restore; then exit 0; fi
+            echo "::warning::qpm restore failed (attempt $i); retrying in $((i * 20)) s"
+            sleep $((i * 20))
+          done
+          exit 1
       - run: sudo apt-get update -q && sudo apt-get install -y -q ninja-build
       - name: Build (Release)
         env:

@@ -1,0 +1,149 @@
+# Dev builds of the VTR Quest mod: the standard mod plus developer tools
+# (automatic debug logging, in-game install of dev builds, a "VTR Dev" look).
+#
+# Runs on every push to the `dev` branch and to the `claude/...` working
+# branches (where unreleased work lands first), and on demand from the
+# Actions tab for any branch once this file is on the default branch. After the host tests and
+# the Quest build pass, it replaces the rolling pre-release tagged "dev" with
+# the new QMOD and dev.json, which dev builds read in-game (Developer >
+# Check / Install). Never touches v* tags, stable releases or "nightly".
+name: Dev build
+
+on:
+  push:
+    branches: [dev, 'claude/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dev-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  host-tests:
+    name: Core unit tests + parity fixtures (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - run: sudo apt-get update -q && sudo apt-get install -y -q ninja-build
+      - run: |
+          cmake -S host -B build-host -G Ninja
+          cmake --build build-host
+          ctest --test-dir build-host --output-on-failure
+
+  quest-build:
+    name: Quest mod, dev flavour (Beat Saber 1.40.8)
+    runs-on: ubuntu-latest
+    outputs:
+      name: ${{ steps.pkg.outputs.name }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 1
+      - run: python3 scripts/version.py check
+      - uses: Fernthedev/qpm-action@476c7ba32d6a817b215151ba61cba3fd0e697359 # v1
+        with:
+          workflow_token: ${{ secrets.GITHUB_TOKEN }}
+          restore: false
+          resolve_ndk: true
+          cache: true
+      # qpackages.com sometimes times out: restore with retries.
+      - name: qpm restore (with retries)
+        run: |
+          for i in 1 2 3 4; do
+            if qpm restore; then exit 0; fi
+            echo "::warning::qpm restore failed (attempt $i); retrying in $((i * 20)) s"
+            sleep $((i * 20))
+          done
+          exit 1
+      - run: sudo apt-get update -q && sudo apt-get install -y -q ninja-build
+      - name: Build identity
+        run: |
+          echo "VTR_BUILD_COMMIT=${GITHUB_SHA}" >> "$GITHUB_ENV"
+          echo "VTR_BUILD_TIME=$(date -u +%s)" >> "$GITHUB_ENV"
+          echo "VTR_BUILD_CHANNEL=dev" >> "$GITHUB_ENV"
+      - name: Build
+        run: |
+          set -o pipefail
+          BUILD_TYPE=RelWithDebInfo qpm s build 2>&1 | tee build.log
+      - name: Package dev QMOD
+        id: pkg
+        env:
+          SUBJECT: ${{ github.event.head_commit.message }}
+        run: |
+          set -euo pipefail
+          version="$(python3 scripts/version.py get)"
+          short="${GITHUB_SHA::7}"
+          name="VTR-Dev-v${version}-$(date -u +%Y%m%d)-${short}"
+          mkdir -p out
+          bash scripts/package-qmod.sh "out/${name}.qmod"
+          cp build/libvtr.so "out/${name}-libvtr.unstripped.so"
+          subject="${SUBJECT:-$(git log -1 --format=%s 2>/dev/null || true)}"
+          python3 - "$name" "$version" "$subject" > out/dev.json <<'PY'
+          import hashlib, json, os, sys
+          name, version, subject = sys.argv[1:4]
+          qmod = f"{name}.qmod"
+          print(json.dumps({
+              "format": "vtr-nightly/1",
+              "channel": "dev",
+              "version": version,
+              "commit": os.environ["VTR_BUILD_COMMIT"],
+              "branch": os.environ.get("GITHUB_REF_NAME", ""),
+              "subject": subject.splitlines()[0][:120] if subject else "",
+              "builtAt": int(os.environ["VTR_BUILD_TIME"]),
+              "qmod": qmod,
+              "sha256": hashlib.sha256(open(f"out/{qmod}", "rb").read()).hexdigest(),
+              "gameVersion": "1.40.8",
+          }, indent=2))
+          PY
+          echo "name=${name}" >> "$GITHUB_OUTPUT"
+          ls -l out
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ${{ steps.pkg.outputs.name }}
+          path: out/
+          if-no-files-found: error
+          retention-days: 14
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: vtr-dev-build-log-${{ github.run_id }}
+          path: build.log
+          if-no-files-found: warn
+          retention-days: 14
+
+  # The rolling "dev" pre-release the in-game dev updater reads.
+  publish-dev:
+    name: Publish rolling dev pre-release
+    needs: [host-tests, quest-build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: publish-dev
+      cancel-in-progress: false
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      NAME: ${{ needs.quest-build.outputs.name }}
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: ${{ needs.quest-build.outputs.name }}
+          path: out
+      - name: Replace the dev pre-release
+        run: |
+          set -euo pipefail
+          test -f "out/${NAME}.qmod" && test -f out/dev.json
+          gh release delete dev --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag || true
+          gh release create dev "out/${NAME}.qmod" out/dev.json \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
+            --title "VTR Dev ${GITHUB_REF_NAME} $(date -u +%Y-%m-%d) (${GITHUB_SHA::7})" \
+            --notes "Dev build of ${GITHUB_SHA} from ${GITHUB_REF_NAME}: the standard mod plus debug logging and in-game dev updates. Untested; may be unreleased work."
+      - name: Verify
+        run: |
+          set -euo pipefail
+          mkdir verify && cd verify
+          gh release download dev --repo "$GITHUB_REPOSITORY" --pattern dev.json --pattern "${NAME}.qmod"
+          python3 -c "import hashlib,json; d=json.load(open('dev.json')); assert hashlib.sha256(open(d['qmod'],'rb').read()).hexdigest()==d['sha256']; print('dev verified', d['commit'])"

@@ -42,6 +42,22 @@ json::Value Curve1(json::Value value) {
   return c;
 }
 
+// Curve through (time, value) points; smooth (type 3) when there are several,
+// as in ReeSabers' own exports.
+json::Value CurveN(std::vector<std::pair<double, json::Value>> points) {
+  json::Value list = json::Value::MakeArray();
+  for (auto& [t, v] : points) {
+    json::Value point = json::Value::MakeObject();
+    point.Set("time", t);
+    point.Set("value", std::move(v));
+    list.Push(std::move(point));
+  }
+  json::Value c = json::Value::MakeObject();
+  c.Set("interpolationType", points.size() > 1 ? 3 : 0);
+  c.Set("controlPoints", std::move(list));
+  return c;
+}
+
 json::Value MappingBlock() {
   json::Value m = json::Value::MakeObject();
   m.Set("colorOverValue", Curve1(Rgba(1, 1, 1, 1)));
@@ -264,7 +280,7 @@ TrailConversion ConvertTrail(TrailSource const& trail, Report& report, std::stri
                     "not set by the map; trail covers the full blade");
   }
 
-  std::string textureId;
+  std::string textureId, opacityId;
   std::optional<Color> fixedColor;  // nullopt: the game's saber colour
   int blending = 0;  // additive glow, like Beat Saber's own trail
   float scrollU = 0, scrollV = 0;
@@ -279,7 +295,7 @@ TrailConversion ConvertTrail(TrailSource const& trail, Report& report, std::stri
                         (fromBlend ? " (from _SrcBlend/_DstBlend)" : " (from the shader name)") +
                         "; custom trail shader math is not reproduced");
     // Texture: _MainTex slot (0.1.0 sources) or the legacy main-texture fields.
-    TextureSlot main{"_MainTex", tm.mainTextureName, tm.mainTexturePng, tm.mainTextureDownscaled, 1, 1, 0, 0, ""};
+    TextureSlot main{"_MainTex", tm.mainTextureName, tm.mainTexturePng, tm.mainTextureDownscaled, 1, 1, 0, 0, "", ""};
     if (auto const* slot = tm.Texture("_MainTex"); slot != nullptr && !slot->name.empty()) {
       main = *slot;
     } else {
@@ -294,6 +310,7 @@ TrailConversion ConvertTrail(TrailSource const& trail, Report& report, std::stri
     } else if (!main.name.empty()) {
       if (pkg != nullptr && !main.png.empty()) {
         textureId = AddTexture(*pkg, main.name, main.png);
+        if (!main.opacityPng.empty()) opacityId = AddTexture(*pkg, main.name + " opacity", main.opacityPng);
         tiling[0] = main.scaleX;
         tiling[1] = main.scaleY;
         tiling[2] = main.offsetX;
@@ -376,7 +393,7 @@ TrailConversion ConvertTrail(TrailSource const& trail, Report& report, std::stri
   mat.Set("distortionMultiplier", 1.0);
   json::Value general = json::Value::MakeObject();
   general.Set("customTextureId", textureId);
-  general.Set("opacityTextureId", "");
+  general.Set("opacityTextureId", opacityId);
   general.Set("animationLayout", AnimationLayout());
   general.Set("tilingLayout", Layout(tiling[0], tiling[1], tiling[2], tiling[3]));
   general.Set("uvScroll", Vec2(scrollU, scrollV));
@@ -385,10 +402,22 @@ TrailConversion ConvertTrail(TrailSource const& trail, Report& report, std::stri
   general.Set("renderQueue", 2999);
   mat.Set("generalSettings", std::move(general));
   json::Value mask = json::Value::MakeObject();
-  mask.Set("mainMaskResolution", 24);
+  mask.Set("mainMaskResolution", 24);  // as ReeSabers' own exports
   mask.Set("driversMaskResolution", 16);
-  mask.Set("lengthMappings", MappingBlock());
-  mask.Set("widthMappings", MappingBlock());
+  // Mask curves. In ReeSabers' exports the colour curves' alpha is glow and
+  // is 0 on trails (1 blooms the whole trail into a white sheet); opacity is
+  // alphaOverValue. A textured trail takes its shape from the texture; a
+  // plain one fades along its length like Beat Saber's.
+  json::Value lengthMap = MappingBlock(), widthMap = MappingBlock();
+  if (textureId.empty()) {
+    lengthMap.Set("colorOverValue", CurveN({{0.0, Rgba(1, 1, 1, 0)}, {1.0, Rgba(0.2f, 0.2f, 0.2f, 0)}}));
+    lengthMap.Set("alphaOverValue", CurveN({{0.0, json::Value(1.0)}, {1.0, json::Value(0.0)}}));
+  } else {
+    lengthMap.Set("colorOverValue", Curve1(Rgba(1, 1, 1, 0)));
+  }
+  widthMap.Set("colorOverValue", Curve1(Rgba(1, 1, 1, 0)));
+  mask.Set("lengthMappings", std::move(lengthMap));
+  mask.Set("widthMappings", std::move(widthMap));
   mask.Set("driversSampleMode", 0);
   mask.Set("viewingAngleMappings", MappingBlock());
   mask.Set("surfaceAngleMappings", MappingBlock());

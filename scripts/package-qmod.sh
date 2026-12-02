@@ -11,6 +11,16 @@ out="$(realpath -m "${1:-VTR-v${version}.qmod}")"
 stage="$(mktemp -d)"
 trap 'rm -rf "$stage"' EXIT
 cp mod.json "$stage/"
+# Dev builds (VTR_BUILD_CHANNEL=dev) are the same mod with a "(Dev)" name.
+if [ "${VTR_BUILD_CHANNEL:-}" = "dev" ]; then
+  python3 - "$stage/mod.json" <<'PY'
+import json, sys
+p = sys.argv[1]
+m = json.load(open(p))
+m["name"] = m["name"] + " (Dev)"
+json.dump(m, open(p, "w"), indent=2)
+PY
+fi
 cp "$so" "$stage/"
 ndk="${ANDROID_NDK_HOME:-}"
 [ -z "$ndk" ] && [ -f ndkpath.txt ] && ndk="$(cat ndkpath.txt)"

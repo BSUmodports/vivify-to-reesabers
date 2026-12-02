@@ -4,7 +4,7 @@
   "packages": [
     {
       "file": "VTR_Split_Hands_L.reesaber",
-      "presetSha256": "b0196bb7ef8c602044c6fc38335f36d6a6794fc3d18f3a8f8eab7379935bc000",
+      "presetSha256": "b4f4c286e336179e4815708060aa9ba32d11b1a7715fe10cfd78bb6ae8125867",
       "geometry": [
         {
           "name": "geometry/left-0.glb",
@@ -12,13 +12,13 @@
         }
       ],
       "textures": [],
-      "modules": 1,
+      "modules": 2,
       "trails": 0,
-      "groups": 0
+      "groups": 1
     },
     {
       "file": "VTR_Split_Hands_R.reesaber",
-      "presetSha256": "b0b6ea6b12d8ab9b91205918bb9a69cdc0ea5725aafe1f5a218da98462b76ed2",
+      "presetSha256": "75bc13c450d54df0d19d85be1d3e555553b59dcc4730d19b0458747b10755686",
       "geometry": [
         {
           "name": "geometry/right-0.glb",
@@ -26,9 +26,9 @@
         }
       ],
       "textures": [],
-      "modules": 1,
+      "modules": 2,
       "trails": 0,
-      "groups": 0
+      "groups": 1
     }
   ],
   "metrics": {
@@ -76,10 +76,12 @@
     "material:assets/l.prefab/Red: color:converted",
     "material:assets/l.prefab/Red: lighting:approximated",
     "model:geometry:converted",
+    "model:orientation:approximated",
     "material:assets/r.prefab/Blue: shader:approximated",
     "material:assets/r.prefab/Blue: color:converted",
     "material:assets/r.prefab/Blue: lighting:approximated",
-    "model:geometry:converted"
+    "model:geometry:converted",
+    "model:orientation:approximated"
   ],
   "index": {
     "eligible": true,

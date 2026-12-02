@@ -24,6 +24,11 @@ struct Config {
   bool readAnimations = true;  // 0.1.0: sample animation clips
   bool useReadableCopy = true;  // unused since the CPU reader; kept so old configs load
   bool showPreview = true;
+  bool turnSaber = true;  // Export: turn the converted saber 180 degrees around Z (ReeSabers showed models upside down)
+  bool relayTrailTextures = true;  // Export: re-lay trail textures for ReeSabers' UV layout
+  bool debugLogging = std::string_view(VTR_BUILD_CHANNEL) == "dev";  // Dev builds: automatic debug log (Mods/VTR/logs)
+  bool devAutoInstall = false;  // Dev builds: install the newest dev build by itself when the menu opens
+  bool devUseNightly = false;  // Dev builds: take builds from the nightly release instead of the dev release
 
   static Config& Get();
   void Load();

@@ -45,6 +45,7 @@ struct TextureSlot {
   bool downscaled = false;
   float scaleX = 1, scaleY = 1, offsetX = 0, offsetY = 0;  // material tiling/offset
   std::string note;  // why the pixels were changed or left out ("" = as in the map)
+  std::string opacityPng;  // trails: alpha as a grey image for ReeSabers' opacity slot
 };
 
 struct MaterialInfo {

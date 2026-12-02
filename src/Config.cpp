@@ -39,6 +39,11 @@ void Config::Load() {
   if (auto const* a = v.Find("readAnimations"); a && a->IsBool()) readAnimations = a->AsBool();
   if (auto const* c = v.Find("useReadableCopy"); c && c->IsBool()) useReadableCopy = c->AsBool();
   if (auto const* p = v.Find("showPreview"); p && p->IsBool()) showPreview = p->AsBool();
+  if (auto const* x = v.Find("turnSaber"); x && x->IsBool()) turnSaber = x->AsBool();
+  if (auto const* x = v.Find("relayTrailTextures"); x && x->IsBool()) relayTrailTextures = x->AsBool();
+  if (auto const* x = v.Find("debugLogging"); x && x->IsBool()) debugLogging = x->AsBool();
+  if (auto const* x = v.Find("devAutoInstall"); x && x->IsBool()) devAutoInstall = x->AsBool();
+  if (auto const* x = v.Find("devUseNightly"); x && x->IsBool()) devUseNightly = x->AsBool();
   // Crash recovery may have switched steps off while the in-world 3D preview
   // (the likely cause, now replaced) was crashing conversions. Turn them back
   // on once for this build; recovery still works if something else crashes.
@@ -60,6 +65,11 @@ void Config::Save() const {
   v.Set("readAnimations", readAnimations);
   v.Set("useReadableCopy", useReadableCopy);
   v.Set("showPreview", showPreview);
+  v.Set("turnSaber", turnSaber);
+  v.Set("relayTrailTextures", relayTrailTextures);
+  v.Set("debugLogging", debugLogging);
+  v.Set("devAutoInstall", devAutoInstall);
+  v.Set("devUseNightly", devUseNightly);
   v.Set("recoveryReset", kRecoveryReset);
   std::string error;
   if (!vtr::paths::WriteFileAtomic(ConfigPath(), vtr::json::Write(v), error)) Log.warn("config not saved: {}", error);

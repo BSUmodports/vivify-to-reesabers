@@ -108,3 +108,9 @@ Every reported conversion crash happened while the map's bundle was loaded into 
 
 **Verification:** `vtr-parity extract <map> <out>` runs the same reader and converter on a map folder. Of 61 BeatSaver Vivify maps, the 16 that assign a saber and ship a bundle all converted; all 117 saber parts matched UnityPy exactly (vertex/triangle counts, transformed positions), and every embedded texture matched UnityPy's decode (DXT1, ETC1, RGBA32, crunched DXT1/DXT5/ETC). ASTC is decoded but no sampled map used it. Map files were not added to the repository (copyright); the committed tests use synthetic bundles.
 
+## 9. Trail and orientation fixes, dev build (0.1.0, round 5)
+
+In-game feedback: trails were solid white sheets, textures looked wrong, models were upside down. Sources for the fixes, none authoritative (ReeSabers is closed source): two presets exported by ReeSabers itself (iza-ttv/ReeSabers-presets) keep the trail mask colour curves' alpha at 0, and asdodod/saber-preset-converter's preview reads that alpha as glow, opacity from `alphaOverValue`, and maps trail UVs as U across the width, V along the length (Beat Saber's are the other way). The ReeSabers 0.3.17 changelog adds trail textures with an opacity mask. VTR now writes glow 0, a length fade for untextured trails, a brightness-derived alpha and an opacity texture for additive-style trail textures, re-lays trail textures for the swapped axes, and turns the whole saber 180 degrees around Z (the manual fix players used). Each change is a Config/Export setting so a wrong guess can be undone in-game.
+
+The dev build is the same mod compiled with `VTR_BUILD_CHANNEL=dev` (`.github/workflows/dev.yml`), published as the rolling `dev` pre-release with `dev.json` (`vtr-nightly/1` plus channel, branch and subject). Its Developer section reads it through the same checked install path as the nightly updater (`RunBuildUpdate`).
+

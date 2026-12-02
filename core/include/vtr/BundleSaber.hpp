@@ -23,6 +23,8 @@ struct BundleExtractOptions {
   bool readTextures = true;
   bool readAnimations = true;
   bool wantTrails = true;
+  // Re-lay trail textures for ReeSabers' UV layout (png::RelayTrailForReeSabers).
+  bool relayTrailTextures = true;
   // Called before each step ("read mesh Saber", ...), e.g. for a crash trace.
   std::function<void(std::string const&)> step;
 };
