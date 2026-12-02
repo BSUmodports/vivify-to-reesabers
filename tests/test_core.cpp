@@ -1,6 +1,7 @@
 // Unit tests for the platform-independent VTR core. Run on Linux/macOS hosts
 // (CI and the vtr-parity harness); the same code is compiled into the Quest mod.
 
+#include <algorithm>
 #include <cmath>
 #include <set>
 #include <cstdio>
