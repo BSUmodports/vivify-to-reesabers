@@ -24,6 +24,20 @@
 * Fixed: switches that crash recovery had turned off (textures, meshes, animations, preview, trail texture) are turned back on once with this update, so trails use the map's texture again
 * Added: VTR finds maps by itself when you open the menu, and only reads maps that are new or changed since last time (the "Index" button is now "Rescan", which reads everything again)
 
+### 0.1.0 fixes, round 5: in-game test feedback, and the dev build
+
+* Fixed (needs re-testing): converted trails showing as a solid white sheet. VTR set the trail's glow to full, which blooms the whole trail white; ReeSabers' own presets keep it at 0. Trails without a texture now fade along their length like Beat Saber's
+* Fixed (needs re-testing): trail textures with no transparency (white shapes on black, made for additive blending, like Aether's and Get Your Wish's) now have their black made see-through, and also go in ReeSabers' opacity texture slot
+* Fixed (needs re-testing): trail textures looking sideways. Beat Saber runs a trail texture along the trail, ReeSabers across it, so VTR turns the texture to match (Export Settings > "Re-lay trail texture" to turn off)
+* Fixed: Get Your Wish's text trail was left out as "too dark"; it is kept now
+* Fixed (needs re-testing): converted models upside down in ReeSabers. The whole saber is now turned 180 degrees around its blade, as players did by hand (Export Settings > "Turn saber 180" to turn off)
+* Note: Aether's saber has no texture in the map itself: its look comes from a "Gemstone" shader that ReeSabers cannot run, so it converts in your saber colour
+* Added: **VTR Dev**, a dev build of the mod. Everything in the standard mod, plus:
+  * Debug logging (on by default): everything VTR does goes to Mods/VTR/logs/vtr-debug.txt, and every conversion gets its own folder with a full summary (objects, meshes, materials, shaders, textures, animations, every report line), the source data and the presets it made
+  * Dev updates in a Developer section: Check, Install (any published dev build, including unreleased ones, unless it is the one running), "Auto-install dev" and "Use nightly" options
+  * An orange "DEV" look: badge on the version line, orange progress bar, "VTR Dev" menu button
+  * Built by the new "Dev build" workflow on pushes to the dev and claude/... branches, published as the rolling "dev" pre-release
+
 ### 0.1.0 fixes, round 4: conversion rewritten
 
 * Fixed (needs re-testing): converting a saber with a model crashing the game. VTR no longer loads the map's bundle into the game at all. It reads the saber (objects, meshes, materials, textures and animations) straight from the bundle file, on a background thread, the way tools like AssetStudio do. Loading a PC bundle into the game on Quest was the step every crash happened in, and the "readable copy" step is gone with it

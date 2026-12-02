@@ -6,6 +6,7 @@
 
 #include "VTR/Common.hpp"
 #include "VTR/Config.hpp"
+#include "VTR/DebugLog.hpp"
 #include "VTR/Trace.hpp"
 #include "bsml/shared/BSML/MainThreadScheduler.hpp"
 #include "songcore/shared/SongCore.hpp"
@@ -111,6 +112,7 @@ void Controller::RecoverFromPreviousCrash() {
                                      : " VTR turned off \"" + turnedOff + "\" in Config so you can keep converting; "
                                        "please send VTR's log and convert-trace.txt.");
   Log.error("{}", previousCrash);
+  DebugLog::Line("crash", previousCrash);
   Trace::Acknowledge();
 }
 
@@ -124,8 +126,27 @@ void Controller::RefreshEnvironment() {
   Notify();
 }
 
+std::string Controller::DevTag() const { return Config::Get().devUseNightly ? "nightly" : "dev"; }
+
+void Controller::DevUpdate(UpdateAction action) {
+  devBusy = true;
+  dev.message = action == UpdateAction::CheckOnly ? "Checking..." : "Downloading and checking...";
+  Notify();
+  RunBuildUpdate(DevTag(), action, [this](BuildUpdate r) {
+    devBusy = false;
+    dev = std::move(r);
+    if (dev.installed) nightly = dev;  // the version line says a restart is needed
+    Notify();
+  });
+}
+
 void Controller::CheckUpdates() {
-  if (Config::Get().nightlyUpdates && !nightly.installed)
+  if (DebugLog::IsDevBuild()) {
+    if (!devChecked) {
+      devChecked = true;
+      DevUpdate(Config::Get().devAutoInstall ? UpdateAction::InstallIfNewer : UpdateAction::CheckOnly);
+    }
+  } else if (Config::Get().nightlyUpdates && !nightly.installed)
     RunNightlyUpdate([this](NightlyResult r) {
       nightly = std::move(r);
       Notify();
@@ -234,6 +255,17 @@ void Controller::StartIndex(bool full) {
     std::erase_if(r.maps, [](vtr::index::MapEntry const& m) { return !m.HasCustomSaber(); });
     Log.info("Index: {} folders, {} read, {} unchanged; {} Vivify maps, {} with custom sabers", r.scannedFolders,
              r.indexed, r.reused, vivify, r.maps.size());
+    DebugLog::Line("index", std::to_string(r.scannedFolders) + " folders, " + std::to_string(r.indexed) + " read, " +
+                                std::to_string(r.reused) + " unchanged; " + std::to_string(vivify) + " Vivify maps, " +
+                                std::to_string(r.maps.size()) + " with custom sabers");
+    for (auto const& m : r.maps) {
+      auto best = m.bundles.Best();
+      DebugLog::Line("index", "  " + m.folderName + ": " + (best ? best->path.filename().string() + " (" +
+                                                                         vtr::index::ToString(best->origin) + ")"
+                                                                   : std::string("no bundle")) +
+                                  (m.eligible ? "" : ", not eligible: " + m.ineligibleReason));
+    }
+    for (auto const& d : r.report.diagnostics) DebugLog::Line("index", d.code + " [" + d.subject + "] " + d.message);
     OnMain([this, r = std::move(r), vivify, keepSelected]() mutable {
       size_t sabers = r.maps.size(), fresh = r.indexed;
       index = std::move(r);
@@ -268,6 +300,13 @@ void Controller::StartConvert() {
   extract.readTextures = config.readTextures;
   extract.readAnimations = config.readAnimations;
   extract.wantTrails = config.convertTrails;
+  extract.relayTrailTextures = config.relayTrailTextures;
+  bool const turnSaber = config.turnSaber;
+  DebugLog::Line("convert", "start '" + map.folderName + "' from " + bundle.string() + " (" + origin + "); trails " +
+                                (extract.wantTrails ? "on" : "off") + ", textures " + (extract.readTextures ? "on" : "off") +
+                                ", animations " + (extract.readAnimations ? "on" : "off") + ", trail texture " +
+                                (config.trailTextures ? "on" : "off") + ", relay " + (extract.relayTrailTextures ? "on" : "off") +
+                                ", turn saber " + (turnSaber ? "on" : "off"));
   bool const trailTextures = config.trailTextures;
   Trace::Begin(map.folderName);
   SetProgress(Phase::Hashing, 0.0f, "Reading bundle");
@@ -275,7 +314,7 @@ void Controller::StartConvert() {
   // Everything runs on this thread: the saber is read straight from the
   // bundle file (vtr/BundleSaber.hpp). The map's bundle is never handed to
   // Unity, which is where every earlier conversion crash happened.
-  std::thread([this, map, bundle, origin, extract, trailTextures]() mutable {
+  std::thread([this, map, bundle, origin, extract, trailTextures, turnSaber]() mutable {
     vtr::ConversionResult r;
     try {
       Trace::Step("hash bundle");
@@ -296,14 +335,20 @@ void Controller::StartConvert() {
       options.vtrVersion = Version();
       options.convertTrails = extract.wantTrails;
       options.trailTextures = trailTextures;
+      if (!turnSaber) options.modelRotation = {0, 0, 0};
       r = vtr::Convert(map, source, options);
       WriteParityExport(source, r);
+      DebugLog::Line("convert", std::string("finished: ") + vtr::ToString(r.status) + ", " +
+                                    std::to_string(r.packages.size()) + " preset(s)");
+      DebugLog::Conversion(map, source, r);
     } catch (std::exception const& e) {
       r.status = vtr::ConversionStatus::Failed;
       r.report.Error("convert.exception", map.folderName, std::string("Conversion failed: ") + e.what());
+      DebugLog::Line("convert", std::string("exception: ") + e.what());
     } catch (...) {
       r.status = vtr::ConversionStatus::Failed;
       r.report.Error("convert.exception", map.folderName, "Conversion failed (unknown error)");
+      DebugLog::Line("convert", "unknown exception");
     }
     OnMain([this, map, r = std::move(r)]() mutable {
       status = Summary(r);
@@ -359,6 +404,8 @@ void Controller::StartTryOn() {
       state.message = "Installed in ReeSabers' presets. Select it in ReeSabers' preset list. VTR has not yet verified "
                       "that ReeSabers lists new presets without a game restart.";
     }
+    DebugLog::Line("tryon", (state.ok ? "installed: " : "failed: ") + state.message);
+    for (auto const& f : state.installedFiles) DebugLog::Line("tryon", "  " + f);
     OnMain([this, state = std::move(state)]() {
       install = state;
       status = state.ok ? "Preset installed" : "Install failed; nothing was changed";

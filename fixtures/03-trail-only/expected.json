@@ -4,7 +4,7 @@
   "packages": [
     {
       "file": "VTR_Trail_Only.reesaber",
-      "presetSha256": "0c01e73a614ba50a2c3c469104d40bb48c47523dd18da889cd904d1cdbddac52",
+      "presetSha256": "d023d10406b1bc8b7a77f65ea6c6340b3bbb285e93f1be032a7b32bf493c1ef8",
       "geometry": [],
       "textures": [],
       "modules": 1,
@@ -43,7 +43,8 @@
     "trail:trail x/y offset:approximated",
     "trail:trail shader:approximated",
     "trail:trail texture:unsupported",
-    "trail:trail color:approximated"
+    "trail:trail color:approximated",
+    "model:orientation:approximated"
   ],
   "index": {
     "eligible": true,

@@ -4,7 +4,7 @@
   "packages": [
     {
       "file": "VTR_PC_Only.reesaber",
-      "presetSha256": "0e4b0ddc8bfdf603b9315588c94d330013418790cb62b1a553c7d13156913e6d",
+      "presetSha256": "3943a3a611cb67b11b5aa29d9b3355008c034bbd2be0d354ae6332d72bbea6c2",
       "geometry": [
         {
           "name": "geometry/saber-0.glb",
@@ -25,9 +25,9 @@
           "sha256": "0dc9c8ea2a1159f9b986e1dc41f3030c12bb69280c2482969c93e922cb11c617"
         }
       ],
-      "modules": 3,
+      "modules": 4,
       "trails": 1,
-      "groups": 0
+      "groups": 1
     }
   ],
   "metrics": {
@@ -81,7 +81,8 @@
     "trail:trailTopPos/trailBottomPos:approximated",
     "trail:trail shader:approximated",
     "trail:trail texture:approximated",
-    "trail:trail color:approximated"
+    "trail:trail color:approximated",
+    "model:orientation:approximated"
   ],
   "index": {
     "eligible": true,

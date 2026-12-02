@@ -4,6 +4,7 @@
 
 #include "VTR/Common.hpp"
 #include "VTR/Config.hpp"
+#include "VTR/DebugLog.hpp"
 #include "VTR/Trace.hpp"
 #include "VTR/UpdateCheck.hpp"
 #include "bsml/shared/BSML/MainThreadScheduler.hpp"
@@ -52,60 +53,81 @@ std::optional<std::string> GetData(std::string const& url, std::string& error) {
   return std::string(r.responseData->begin(), r.responseData->end());
 }
 
-NightlyResult Run() {
-  NightlyResult res;
+BuildUpdate Run(std::string const& tag, UpdateAction action) {
+  BuildUpdate res;
+  res.channel = tag;
   std::string error;
-  // 1. The rolling nightly release and its nightly.json.
-  auto releaseText = GetText(std::string("https://api.github.com/repos/") + kRepo + "/releases/tags/nightly", error);
+  std::string const label = tag == "dev" ? "Dev build" : "Nightly";
+  DebugLog::Line("update", "checking the '" + tag + "' release (" + (action == UpdateAction::CheckOnly ? "check only"
+                           : action == UpdateAction::InstallIfNewer ? "install if newer" : "install latest") + ")");
+  // 1. The rolling release and its <tag>.json.
+  auto releaseText = GetText(std::string("https://api.github.com/repos/") + kRepo + "/releases/tags/" + tag, error);
   if (!releaseText) {
-    Log.info("nightly update: no nightly release ({})", error);
+    Log.info("{} update: no '{}' release ({})", label, tag, error);
+    res.message = label + ": no build published yet (" + error + ")";
     return res;
   }
   auto release = vtr::json::Parse(*releaseText);
   if (!release.value) return res;
-  std::string infoUrl, qmodUrl;
   std::map<std::string, std::string> assets;
   if (auto const* list = release.value->Find("assets"))
     for (auto const& a : list->AsArray())
       if (auto name = a.GetString("name"))
         assets[*name] = a.GetString("browser_download_url").value_or("");
-  if (!assets.count("nightly.json")) {
-    Log.info("nightly update: the nightly release has no nightly.json");
+  std::string const infoName = tag + ".json";
+  if (!assets.count(infoName)) {
+    res.message = label + ": the release has no " + infoName;
     return res;
   }
-  auto infoText = GetText(assets["nightly.json"], error);
+  auto infoText = GetText(assets[infoName], error);
   auto infoJson = infoText ? vtr::json::Parse(*infoText).value : std::nullopt;
   auto info = infoJson ? vtr::update::ParseNightlyInfo(*infoJson, error) : std::nullopt;
   if (!info) {
-    Log.warn("nightly update: {}", error);
+    Log.warn("{} update: {}", label, error);
+    res.message = label + ": " + error;
     return res;
   }
-  // 2. Newer than this build, not already put in place?
-  if (info->gameVersion != kGameVersion) return res;
-  if (!vtr::update::ShouldInstall(*info, {BuildCommit(), BuildTime()})) return res;
-  if (Config::Get().installedNightly == info->commit) {
+  res.commit = info->commit;
+  res.subject = info->subject;
+  res.branch = info->branch;
+  res.version = info->version;
+  res.builtAt = info->builtAt;
+  if (info->gameVersion != kGameVersion) {
+    res.message = label + " " + info->commit.substr(0, 7) + " is for Beat Saber " + info->gameVersion;
+    return res;
+  }
+  bool const differs = info->commit != BuildCommit();
+  bool const newer = vtr::update::ShouldInstall(*info, {BuildCommit(), BuildTime()});
+  res.available = action == UpdateAction::InstallLatest ? differs : newer;
+  if (Config::Get().installedNightly == info->commit && differs) {
     res.installed = true;
-    res.commit = info->commit;
-    res.message = "Nightly " + info->commit.substr(0, 7) + " is installed: restart Beat Saber to use it.";
+    res.message = label + " " + info->commit.substr(0, 7) + " is installed: restart Beat Saber to use it.";
+    return res;
+  }
+  if (!res.available || action == UpdateAction::CheckOnly) {
+    res.message = !differs ? label + " " + info->commit.substr(0, 7) + " is the build you are running."
+                  : res.available ? label + " " + info->commit.substr(0, 7) + " is available."
+                                  : label + " " + info->commit.substr(0, 7) + " is not newer than this build.";
     return res;
   }
   if (!assets.count(info->qmod)) {
-    Log.warn("nightly update: release has no asset {}", info->qmod);
+    res.message = label + ": the release has no " + info->qmod;
     return res;
   }
-  // 3. Download and check.
+  // 2. Download and check.
+  DebugLog::Line("update", "downloading " + info->qmod);
   auto qmod = GetData(assets[info->qmod], error);
   if (!qmod) {
-    res.message = "Nightly update: " + error;
+    res.message = label + " update: " + error;
     return res;
   }
   if (vtr::hash::Sha256Hex(*qmod) != info->sha256) {
-    res.message = "Nightly update refused: the download does not match its checksum.";
+    res.message = label + " update refused: the download does not match its checksum.";
     return res;
   }
   auto check = vtr::update::InspectQmod(*qmod, "vtr", kGameVersion);
   if (!check.ok) {
-    res.message = "Nightly update refused: " + check.error;
+    res.message = label + " update refused: " + check.error;
     return res;
   }
   for (auto const& [id, range] : check.dependencies) {
@@ -113,16 +135,16 @@ NightlyResult Run() {
     auto found = modloader_get_mod(&want, MatchType_IdOnly);
     if (found.handle == nullptr || found.info.version == nullptr) continue;  // not loaded as a mod: not checked
     if (!vtr::update::SatisfiesRange(found.info.version, range)) {
-      res.message = "Nightly update needs " + id + " " + range + " (installed: " + found.info.version +
+      res.message = label + " update needs " + id + " " + range + " (installed: " + found.info.version +
                     "); update it with your mod manager.";
       return res;
     }
   }
-  // 4. Install: back up, write beside, rename over.
+  // 3. Install: back up, write beside, rename over.
   fs::path target = fs::path(kModloaderMods) / check.libraryName;
   std::error_code ec;
   if (!fs::is_directory(target.parent_path(), ec)) {
-    res.message = "Nightly update: the Modloader mods folder was not found.";
+    res.message = label + " update: the Modloader mods folder was not found.";
     return res;
   }
   if (fs::exists(target, ec)) {
@@ -133,19 +155,19 @@ NightlyResult Run() {
   fs::path temporary = target;
   temporary += ".new";
   if (!vtr::paths::WriteFileAtomic(temporary, check.libraryBytes, error)) {
-    res.message = "Nightly update: could not write the new library (" + error + ")";
+    res.message = label + " update: could not write the new library (" + error + ")";
     return res;
   }
   fs::rename(temporary, target, ec);
   if (ec) {
     fs::remove(temporary, ec);
-    res.message = "Nightly update: could not replace the library.";
+    res.message = label + " update: could not replace the library.";
     return res;
   }
-  Log.info("nightly update: installed {} ({}) over {}", info->commit, info->version, target.string());
+  Log.info("{} update: installed {} ({}) over {}", label, info->commit, info->version, target.string());
+  DebugLog::Line("update", "installed " + info->commit + " over " + target.string());
   res.installed = true;
-  res.commit = info->commit;
-  res.message = "Nightly " + info->commit.substr(0, 7) + " installed: restart Beat Saber to use it.";
+  res.message = label + " " + info->commit.substr(0, 7) + " installed: restart Beat Saber to use it.";
   return res;
 }
 }  // namespace
@@ -154,17 +176,23 @@ std::string BuildCommit() { return VTR_BUILD_COMMIT; }
 std::string BuildChannel() { return VTR_BUILD_CHANNEL; }
 int64_t BuildTime() { return static_cast<int64_t>(VTR_BUILD_TIME); }
 
-void RunNightlyUpdate(std::function<void(NightlyResult)> done) {
-  if (BuildCommit().empty() || gRunning.exchange(true)) return;
-  std::thread([done = std::move(done)]() {
-    NightlyResult res;
+void RunBuildUpdate(std::string const& tag, UpdateAction action, std::function<void(BuildUpdate)> done) {
+  if (gRunning.exchange(true)) return;
+  if (action != UpdateAction::CheckOnly && BuildCommit().empty()) {
+    gRunning = false;
+    if (done) done(BuildUpdate{false, false, "", "", "", tag, "", 0, "Builds you compile yourself are not replaced."});
+    return;
+  }
+  std::thread([tag, action, done = std::move(done)]() {
+    BuildUpdate res;
     try {
-      res = Run();
+      res = Run(tag, action);
     } catch (std::exception const& e) {
-      res.message = std::string("Nightly update failed: ") + e.what();
+      res.message = std::string("Update failed: ") + e.what();
     } catch (...) {
-      res.message = "Nightly update failed";
+      res.message = "Update failed";
     }
+    DebugLog::Line("update", res.message);
     BSML::MainThreadScheduler::Schedule([done, res]() {
       gRunning = false;
       if (res.installed && Config::Get().installedNightly != res.commit) {
@@ -174,6 +202,14 @@ void RunNightlyUpdate(std::function<void(NightlyResult)> done) {
       if (done) done(res);
     });
   }).detach();
+}
+
+void RunNightlyUpdate(std::function<void(NightlyResult)> done) {
+  if (BuildCommit().empty()) return;
+  RunBuildUpdate("nightly", UpdateAction::InstallIfNewer, [done = std::move(done)](BuildUpdate r) {
+    if (!r.installed && !r.available) r.message.clear();  // nothing to say on the menu
+    if (done) done(r);
+  });
 }
 
 }  // namespace VTR

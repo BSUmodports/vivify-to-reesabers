@@ -4,7 +4,7 @@
   "packages": [
     {
       "file": "VTR_Materials_And_Motion.reesaber",
-      "presetSha256": "add38a6f0fc2abb95600a1bd9cc55c398ec30cb6a30b18ad91b1a0440018415a",
+      "presetSha256": "c2aac3fc3d613caf97f3611da96a61be02b91a5b229f54f72b8beb285728f73a",
       "geometry": [
         {
           "name": "geometry/saber-0.glb",
@@ -29,9 +29,9 @@
           "sha256": "e80418f9a0d051e6af54e4069fa92520b973fcb88905fc024a95d7f6de16543e"
         }
       ],
-      "modules": 4,
+      "modules": 5,
       "trails": 0,
-      "groups": 1
+      "groups": 2
     }
   ],
   "metrics": {
@@ -99,6 +99,7 @@
     "material:assets/fancy.prefab/Gem: transparency:approximated",
     "material:assets/fancy.prefab/Gem: uv scroll:approximated",
     "model:geometry:converted",
+    "model:orientation:approximated",
     "color:map colour schemes:converted"
   ],
   "index": {

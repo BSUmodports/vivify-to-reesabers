@@ -140,6 +140,13 @@ std::string const kDiffV3 = R"({
 }  // namespace
 
 // --------------------------------------------------------------------------- json
+// Conversion without the default whole-saber turn (simpler module layout).
+ConvertOptions Unturned() {
+  ConvertOptions o;
+  o.modelRotation = {0, 0, 0};
+  return o;
+}
+
 TEST(JsonRoundTrip) {
   auto r = json::Parse("\xEF\xBB\xBF{\"a\":[1,2.5,true,null,\"x\\u00e9\\n\"],\"b\":{}}");
   CHECK(r.value.has_value());
@@ -627,7 +634,7 @@ TEST(TexturesAreEmbeddedAndValidated) {
   s.rightTrail = Trail();
   s.rightTrail->material->mainTextureName = "trail_gradient";
   s.rightTrail->material->mainTexturePng = kPng;  // same image: stored once
-  auto r = Convert(map, s, {});
+  auto r = Convert(map, s, Unturned());
   CHECK(r.status == ConversionStatus::Success);
   auto const& pkg = r.packages.at(0);
   CHECK(pkg.textures.size() == 1);
@@ -1134,7 +1141,7 @@ TEST(AnimationLoopsAndScroll) {
   map.folderName = "f";
   SaberSource s;
   s.right = h;
-  auto res = Convert(map, s, {});
+  auto res = Convert(map, s, Unturned());
   CHECK(res.status == ConversionStatus::PartialSuccess);  // _Cutoff could not be converted
   auto const& mods = res.packages.at(0).preset.Find("Roots")->AsArray()[0].Find("Modules")->AsArray();
   bool driver = false, scroll = false;
@@ -1148,6 +1155,20 @@ TEST(AnimationLoopsAndScroll) {
   CHECK(res.metrics.animationTracks == 4u && res.metrics.animationsConverted == 3u);
 }
 
+TEST(SaberTurnedAsAWhole) {
+  index::MapEntry map;
+  map.folderName = "f";
+  map.songName = "Turn";
+  SaberSource s;
+  s.right = AnimatedHand();
+  auto r = Convert(map, s, {});
+  CHECK(r.status == ConversionStatus::Success && r.validations.at(0).ok);
+  auto const& mods = r.packages[0].preset.Find("Roots")->AsArray()[0].Find("Modules")->AsArray();
+  CHECK(mods.size() == 1 && mods[0].GetString("ModuleId") == std::string("reezonate.empty"));
+  CHECK(mods[0].Find("Config")->Find("LocalTransform")->Find("Rotation")->GetNumber("z") == 180.0);
+  CHECK(!mods[0].Find("Children")->AsArray().empty());
+}
+
 TEST(SpinGroupsInPackage) {
   index::MapEntry map;
   map.folderName = "f";
@@ -1155,7 +1176,7 @@ TEST(SpinGroupsInPackage) {
   SaberSource s;
   s.right = AnimatedHand();
   s.right->clips.push_back(SpinClip(1, -45.0f));
-  auto r = Convert(map, s, {});
+  auto r = Convert(map, s, Unturned());
   CHECK(r.status == ConversionStatus::Success);
   CHECK(r.validations.at(0).ok && r.validations[0].groups == 1 && r.validations[0].models == 2);
   auto const& mods = r.packages[0].preset.Find("Roots")->AsArray()[0].Find("Modules")->AsArray();
@@ -1217,9 +1238,21 @@ TEST(TrailTextureChecks) {
   // Black, or transparent and dark: would hide the trail.
   std::string black(64, '\0');
   CHECK(png::PrepareTrailTexture(black) == png::TrailTextureFix::Invisible);
+  // Fully opaque (made for additive blending): black becomes transparent.
+  std::string opaque;
+  for (int i = 0; i < 16; i++) opaque += std::string{char(i < 8 ? 0 : 255), char(i < 8 ? 0 : 255), char(i < 8 ? 0 : 255), char(255)};
+  CHECK(png::PrepareTrailTexture(opaque) == png::TrailTextureFix::AlphaFromBrightness);
+  CHECK(opaque[3] == 0 && static_cast<uint8_t>(opaque[63]) == 255);
+  // Real alpha is kept.
   std::string fine;
-  for (int i = 0; i < 16; i++) fine += std::string{char(255), char(255), char(255), char(255)};
+  for (int i = 0; i < 16; i++) fine += std::string{char(255), char(255), char(255), char(i * 16)};
   CHECK(png::PrepareTrailTexture(fine) == png::TrailTextureFix::Unchanged);
+  // Re-laid for ReeSabers: 2 wide x 1 high [A B] becomes 1 wide x 2 high [B; A].
+  std::string two = std::string{1, 1, 1, 1} + std::string{2, 2, 2, 2};
+  uint32_t w = 2, h = 1;
+  png::RelayTrailForReeSabers(two, w, h);
+  CHECK(w == 1 && h == 2 && two[0] == 2 && two[4] == 1);
+  CHECK((png::AlphaAsGrey(std::string{9, 8, 7, 6}) == std::string{6, 6, 6, 6}));
 
   // A texture left out with a note is reported as skipped, and the trail still converts.
   TrailSource t = Trail();

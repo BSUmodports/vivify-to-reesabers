@@ -17,6 +17,9 @@ std::optional<NightlyInfo> ParseNightlyInfo(json::Value const& v, std::string& e
   n.sha256 = v.GetString("sha256").value_or("");
   n.gameVersion = v.GetString("gameVersion").value_or("");
   n.builtAt = static_cast<int64_t>(v.GetNumber("builtAt").value_or(0));
+  n.channel = v.GetString("channel").value_or("nightly");
+  n.branch = v.GetString("branch").value_or("");
+  n.subject = v.GetString("subject").value_or("");
   if (n.commit.size() < 7 || n.qmod.empty() || n.sha256.size() != 64 || n.builtAt <= 0) {
     error = "nightly.json is incomplete";
     return std::nullopt;

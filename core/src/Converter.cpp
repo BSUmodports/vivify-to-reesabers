@@ -1,5 +1,7 @@
 #include "vtr/Converter.hpp"
 
+#include <cmath>
+
 #include <map>
 #include <set>
 
@@ -10,6 +12,68 @@
 #include "vtr/Paths.hpp"
 
 namespace vtr {
+
+namespace {
+
+// Puts the model modules under one group turned by `rotation`, and moves the
+// trail's offset the same way, so the whole saber turns together.
+void OrientSaber(reesabers::Package& pkg, index::Vec3 rotation, Report& report) {
+  if (rotation.x == 0 && rotation.y == 0 && rotation.z == 0) return;
+  auto* roots = pkg.preset.FindMut("Roots");
+  if (roots == nullptr || roots->AsArray().empty()) return;
+  auto* modules = roots->MutArray().front().FindMut("Modules");
+  if (modules == nullptr) return;
+  std::vector<json::Value> models, rest;
+  for (auto& m : modules->MutArray()) {
+    std::string id = m.GetString("ModuleId").value_or("");
+    (id == "reezonate.simple-trail" ? rest : models).push_back(std::move(m));
+  }
+  // Unity Euler (Z, then X, then Y), degrees.
+  constexpr double kRad = 3.14159265358979 / 180.0;
+  auto turn = [&](double& x, double& y, double& z) {
+    double cz = std::cos(rotation.z * kRad), sz = std::sin(rotation.z * kRad);
+    double cx = std::cos(rotation.x * kRad), sx = std::sin(rotation.x * kRad);
+    double cy = std::cos(rotation.y * kRad), sy = std::sin(rotation.y * kRad);
+    double x1 = cz * x - sz * y, y1 = sz * x + cz * y, z1 = z;
+    double y2 = cx * y1 - sx * z1, z2 = sx * y1 + cx * z1, x2 = x1;
+    x = cy * x2 + sy * z2;
+    z = -sy * x2 + cy * z2;
+    y = y2;
+    auto snap = [](double& v) {
+      if (std::fabs(v) < 1e-9) v = 0;
+    };
+    snap(x);
+    snap(y);
+    snap(z);
+  };
+  for (auto& t : rest) {
+    auto* lt = t.FindMut("Config") ? t.FindMut("Config")->FindMut("LocalTransform") : nullptr;
+    auto* pos = lt ? lt->FindMut("Position") : nullptr;
+    if (pos == nullptr) continue;
+    double x = pos->GetNumber("x").value_or(0), y = pos->GetNumber("y").value_or(0), z = pos->GetNumber("z").value_or(0);
+    turn(x, y, z);
+    pos->Set("x", x);
+    pos->Set("y", y);
+    pos->Set("z", z);
+  }
+  json::Value result = json::Value::MakeArray();
+  if (!models.empty()) {
+    json::Value group = reesabers::GroupModule("Model (Vivify)", {0, 0, 0}, {0, 0, 0}, std::move(models));
+    auto* rot = group.FindMut("Config")->FindMut("LocalTransform")->FindMut("Rotation");
+    rot->Set("x", rotation.x);
+    rot->Set("y", rotation.y);
+    rot->Set("z", rotation.z);
+    result.Push(std::move(group));
+  }
+  for (auto& t : rest) result.Push(std::move(t));
+  *modules = std::move(result);
+  report.Property("model", "orientation", PropertyStatus::Approximated,
+                  "turned (" + std::to_string(static_cast<int>(rotation.x)) + ", " +
+                      std::to_string(static_cast<int>(rotation.y)) + ", " + std::to_string(static_cast<int>(rotation.z)) +
+                      ") degrees so it stands the right way up in ReeSabers (change in Export Settings)");
+}
+
+}  // namespace
 
 char const* ToString(ConversionStatus s) {
   switch (s) {
@@ -263,6 +327,7 @@ HandOutput BuildHand(std::string const& label, std::string const& presetName, st
   }
 
   if (modules > 0) {
+    OrientSaber(pkg, options.modelRotation, report);
     pkg.Finish();
     out.package = std::move(pkg);
   }

@@ -264,7 +264,8 @@ class Extractor {
   }
 
   // ---- textures ----
-  std::string TextureToPng(ObjectRef ref, std::string& name, bool& downscaled, std::string& why, std::string* trailNote) {
+  std::string TextureToPng(ObjectRef ref, std::string& name, bool& downscaled, std::string& why, std::string* trailNote,
+                           std::string* opacityPng = nullptr) {
     downscaled = false;
     int32_t cls = f_.ClassOf(ref);
     if (cls != unity::kClassTexture2D) {
@@ -324,10 +325,18 @@ class Extractor {
           why = *trailNote;
           return {};
         case png::TrailTextureFix::AlphaFromBrightness:
-          *trailNote = "it had no alpha, so alpha was taken from brightness";
+          *trailNote = "it had no usable alpha (made for additive blending), so alpha was taken from brightness";
           break;
         case png::TrailTextureFix::Unchanged:
           break;
+      }
+      if (opt_.relayTrailTextures) {
+        png::RelayTrailForReeSabers(rgba, ow, oh);
+        *trailNote += std::string(trailNote->empty() ? "" : "; ") + "turned to ReeSabers' trail texture layout";
+      }
+      if (opacityPng != nullptr) {
+        std::string grey = png::AlphaAsGrey(rgba);
+        *opacityPng = png::EncodeRgba(ow, oh, reinterpret_cast<uint8_t const*>(grey.data()));
       }
     }
     return png::EncodeRgba(ow, oh, reinterpret_cast<uint8_t const*>(rgba.data()));
@@ -506,7 +515,8 @@ class Extractor {
               if (readPixels && want) {
                 Step("texture " + p.name + " of material " + info.name);
                 std::string why;
-                slot.png = TextureToPng(tref, texName, slot.downscaled, why, forTrail ? &slot.note : nullptr);
+                slot.png = TextureToPng(tref, texName, slot.downscaled, why, forTrail ? &slot.note : nullptr,
+                                        forTrail ? &slot.opacityPng : nullptr);
                 if (slot.png.empty() && slot.note.empty() && !why.empty()) slot.note = "not read: " + why;
                 havePixels |= !slot.png.empty();
               } else {

@@ -20,6 +20,10 @@ struct ConvertOptions {
   bool convertModels = true;  // 0.0.1
   bool convertTrails = true;  // 0.0.2
   bool trailTextures = true;  // embed trail textures (off: plain trail in the saber colour)
+  // Turn applied to the whole converted saber (degrees, Unity Euler order).
+  // Players reported converted models upside down in ReeSabers and fixed
+  // them with a 180 degree turn around Z, so that is the default.
+  index::Vec3 modelRotation{0, 0, 180};
 };
 
 enum class ConversionStatus { Success, PartialSuccess, Failed };

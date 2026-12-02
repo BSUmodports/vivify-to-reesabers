@@ -22,6 +22,8 @@ namespace vtr::update {
 struct NightlyInfo {
   std::string version, commit, qmod, sha256, gameVersion;
   int64_t builtAt = 0;
+  // Optional (dev builds): build channel, branch and the commit's subject line.
+  std::string channel, branch, subject;
 };
 
 std::optional<NightlyInfo> ParseNightlyInfo(json::Value const& v, std::string& error);

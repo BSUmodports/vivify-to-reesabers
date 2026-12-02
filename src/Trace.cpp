@@ -7,6 +7,7 @@
 #include <mutex>
 
 #include "VTR/Common.hpp"
+#include "VTR/DebugLog.hpp"
 #include "vtr/Paths.hpp"
 
 namespace VTR::Trace {
@@ -27,6 +28,7 @@ void Write(std::string const& line, bool truncate) {
   ::fsync(fd);
   ::close(fd);
   Log.info("trace: {}", line);
+  DebugLog::Line("trace", line);
 }
 }  // namespace
 

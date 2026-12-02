@@ -18,12 +18,22 @@ bool Downscale(uint32_t width, uint32_t height, uint8_t const* rgba, uint32_t ma
 
 enum class TrailTextureFix { Unchanged, AlphaFromBrightness, Invisible };
 
-// Trail textures from map shaders are often made for additive blending: RGB
-// carries the shape and alpha is 0 everywhere, or the image is nearly black.
-// In ReeSabers such a texture can make the trail vanish. With no usable alpha,
-// alpha is taken from brightness; when the result would still be invisible
-// (mean of brightness x alpha under 2 %), returns Invisible and the caller
-// should not use the texture. `rgba` is width*height*4, modified in place.
+// Trail textures from map shaders are usually made for additive blending: the
+// shape is in RGB on black, and alpha is either 0 everywhere or fully opaque.
+// ReeSabers then draws the black too (a solid sheet). With no usable alpha
+// (all transparent or all opaque), alpha is taken from brightness. Returns
+// Invisible only when nothing at all would show (mean brightness x alpha
+// under 0.2 %). `rgba` is width*height*4, modified in place.
 TrailTextureFix PrepareTrailTexture(std::string& rgba);
+
+// Beat Saber trail UVs run U along the trail's length and V across its width;
+// ReeSabers' (as far as community tools show) run U across the width and V
+// along the length. Re-lays the image so it shows the same way in ReeSabers.
+// Rows top to bottom; width and height swap.
+void RelayTrailForReeSabers(std::string& rgba, uint32_t& width, uint32_t& height);
+
+// Grey image of the alpha channel (R = G = B = A = alpha), for ReeSabers'
+// opacity texture slot.
+std::string AlphaAsGrey(std::string const& rgba);
 
 }  // namespace vtr::png
