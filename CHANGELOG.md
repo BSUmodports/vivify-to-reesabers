@@ -4,7 +4,15 @@
 
 ---
 
-## Unreleased
+## v0.1.0 - unreleased
+
+* Added: shader/material conversion. Metallic, smoothness, transparency, culling, normal maps, glow (emission) maps, metallic maps and texture tiling carry over. Custom shader effects are approximated and listed
+* Added: saber colours. Parts Vivify tints with the saber colour follow your saber colours; parts with their own colour keep it. The map's colour schemes are saved for the export modes coming in 0.4.0
+* Added: animations. Steady spins, pulsing scale, colour loops and scrolling textures convert; other movement is listed as unsupported and the rest of the saber still converts
+* Added: Output panel shows materials, textures and how many animations converted; the 3D preview shows each part's colour
+* Added: "Read animations" switch in Config (turned off automatically if sampling ever crashes)
+
+## Unreleased (0.0.2 fixes)
 
 * Fixed: every map converted as trail only. Map meshes are now read from a temporary readable copy of the bundle
 * Fixed: trails came out flat white. Saber and trail textures are now embedded in the preset

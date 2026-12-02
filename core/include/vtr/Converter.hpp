@@ -29,6 +29,7 @@ char const* ToString(ConversionStatus s);
 struct PreviewModel {
   std::string hand;  // "left" / "right" / "both"
   MeshData mesh;     // one submesh per module
+  std::vector<Color> submeshColors;  // what each module looks like (saber colour shown as the game default)
 };
 
 struct ConversionResult {
@@ -39,6 +40,9 @@ struct ConversionResult {
   metrics::Metrics metrics;
   Report report;
   json::Value provenance;
+  // 0.1.0: the colour information found, kept for later export modes:
+  // map colour schemes, per-material colour behaviour and fixed colours.
+  json::Value colors;
 
   // Normalised result for CLI/Quest parity comparison: package and model
   // hashes, counts, metric values and diagnostic/property codes. Excludes

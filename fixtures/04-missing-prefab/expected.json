@@ -8,7 +8,16 @@
     "vertices": null,
     "convertedShaderCount": null,
     "sourceShaderCount": null,
+    "materials": null,
+    "textures": null,
+    "animationTracks": null,
+    "animationsConverted": null,
     "fpsEstimate": null
+  },
+  "colors": {
+    "mapColorSchemes": [],
+    "materials": [],
+    "trail": "follows the saber colour"
   },
   "diagnostics": [
     "error:model.prefab_missing"

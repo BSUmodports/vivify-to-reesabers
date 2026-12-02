@@ -57,3 +57,30 @@ The Quest mod and the CLI call the same `vtr::Convert()` on the same `vtr::Saber
 **0.0.2:** trail detection (per hand), conversion to `reezonate.simple-trail` (duration, granularity, span, x/y offset, blending), and a per-property report: converted, approximated, skipped or unsupported. Model-only conversion stays available (trail toggle; trail-less maps).
 
 Neither milestone is *done* by the roadmap's definition until the in-game checks in `docs/VERIFICATION.md` pass on a Quest with Beat Saber 1.40.8.
+
+## 6. VTR 0.1.0: shaders, animations and saber colours
+
+### Verified findings
+
+| Topic | Finding | Evidence |
+|---|---|---|
+| How Vivify colours a custom saber | Every renderer of a map saber gets the game's saber colour written to `_Color` through a MaterialPropertyBlock; the trail is built with the saber colour | vivify-quest `src/VivifyObjectPrefabs.cpp` (`ApplyColorToRenderers`, `ApplySaberReplacementColor`, `InitFromSaber`) |
+| ReeSabers model material | `MaterialSettings`: color, opacity, metallic, roughness, fresnel, env/reflection, renderQueue, `cullMode` (0 both sides, 1 back faces, 2 front faces), depthWrite, opaque; `TexturesSettings`: main, normal, glow, colour, metallic, roughness, opacity and reflection maps, `tilingLayout`, `uvScroll`, flipbook `animationLayout` | ReeSaber Studio templates and field help (community tool) |
+| ReeSabers colour | `ColorOverride.colorSource` 0 custom, 1 game saber colour, 2 note colour, 3 opposite; `type` 0 Multiply, 1 Hue override, 2 Add, 3 Replace; `ForceColorOverride` locks a layer to the override | ReeSaber Studio |
+| ReeSabers time-based motion | Groups (`reezonate.empty`) take `RotationSpeed` {x,y,z} degrees per second ("added in ReeSabers 0.4"); drivers take `valueType` 9 "Time loop" with colour/alpha/scale curves | ReeSaber Studio |
+| Map colours | v2 difficulty `_customData._colorLeft/_colorRight`; v2 `_colorSchemes[].colorScheme.saberAColor/saberBColor` with `_beatmapColorSchemeIdx`; v4 `colorSchemes[]` hex strings with `beatmapColorSchemeIdx` | Beat Saber map formats |
+| Runtime animation reading | Unity players cannot list an AnimationClip's curves, but `AnimationClip.SampleAnimation(GameObject, time)` applies them to any matching hierarchy | Unity API in bs-cordl 4008 |
+
+### What 0.1.0 does
+
+- **Materials:** every shader property is read on Quest (colours, floats, vectors, textures with tiling, render queue, keywords). `core/src/Materials.cpp` classifies the shader (lit, unlit, additive, transparent, custom) and maps metallic, smoothness → roughness, transparency (from `_SrcBlend/_DstBlend` and render queue), `_ZWrite`, `_Cull`, and the main, normal, emission (→ glow) and metallic maps with tiling. Each decision is reported. The map's shader code cannot run in ReeSabers, so a custom shader is always *approximated*.
+- **Colours:** materials with `_Color` follow the game's saber colour (colour source 1), exactly as Vivify-Quest tints them. Materials without `_Color` keep their own colour (`_BaseColor`, `_TintColor`, ...) via `ForceColorOverride` with a white Multiply over the model colour. Map colour schemes, per-material colour behaviour and fixed colours are stored in the result (`colors` in `quest.json` and `provenance.json`) for the Color/Original exports of 0.4.0.
+- **Animations:** clips on Animator and Animation components are sampled at 30 Hz on a VTR-built hierarchy of empty GameObjects (map components are never instantiated). `core/src/Animation.cpp` converts: steady single-axis spins → a group with `RotationSpeed` around the node's pivot; uniform scale loops and `_Color`-type loops → a Time-loop driver; linear texture-offset animation and shader scroll properties → `uvScroll`. Moving parts, wobbling rotation and other material values are reported *unsupported* and the rest of the saber still converts.
+
+### Assumptions to verify in-game (0.1.0)
+
+1. `RotationSpeed` is applied as degrees per second about the group's local axes (exact for single-axis spins, which is all VTR emits).
+2. A Time-loop driver's value counts seconds within one loop, so VTR sets `valueTo` to the clip length and curve times in seconds.
+3. `ColorOverride` hue/saturation/value are 0–1, and `ForceColorOverride` + Multiply by white leaves `MaterialSettings.color` visible.
+4. `tilingLayout` z/w are the texture offset.
+5. Texture ids are file names in the `.reesaber` `textures/` folder (as before).

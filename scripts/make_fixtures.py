@@ -187,6 +187,53 @@ def main():
     saber5 = {"type": "Right", "asset": "assets/fx.prefab", "trailAsset": "assets/nomat.mat"}
     write_case("05-partial-unsupported", info_v2("Partial"), {"ExpertPlus.dat": v3_events([assign(0, saber5)])},
                source("05-partial-unsupported", "Partial", None, h5, None, t5))
+    # 6. 0.1.0: material properties, a fixed-colour part and animations
+    #    (a steady spin, a colour loop and a texture scroll; a wobble that is not supported).
+    def quat_z(deg):
+        h = math.radians(deg) / 2
+        return [0.0, 0.0, round(math.sin(h), 7), round(math.cos(h), 7)]
+    times = [round(i / 30, 6) for i in range(61)]  # 2 s
+    spin_track = {"node": 1, "position": [[0, 0, 0.6]] * 61,
+                  "rotation": [quat_z(120 * t) for t in times], "scale": [[1, 1, 1]] * 61}
+    wobble_track = {"node": 2, "position": [[0, 0.05 * math.sin(t * 3), 0] for t in times],
+                    "rotation": [[0, 0, 0, 1]] * 61, "scale": [[1, 1, 1]] * 61}
+    color_track = {"node": 2, "property": "_Color", "values": [[1, 0.5 + 0.5 * math.sin(t * math.pi), 0, 1] for t in times]}
+    st_track = {"node": 3, "property": "_MainTex_ST", "values": [[1, 1, round(0.25 * t, 6), 0] for t in times]}
+    clip = {"name": "Idle", "source": "Animator", "ownerNode": 0, "length": 2.0, "frameRate": 30, "looping": True,
+            "times": times, "nodes": [spin_track, wobble_track], "materials": [color_track, st_track]}
+    metal = material("Metal", "Standard", [1, 1, 1, 1], "metal_albedo", tiny_png((180, 180, 190, 255)))
+    metal.update({"renderQueue": 2000, "floats": {"_Metallic": 0.9, "_Glossiness": 0.8, "_Cull": 2},
+                  "colors": {"_Color": [1, 1, 1, 1], "_EmissionColor": [0, 0, 0, 1]}, "vectors": {},
+                  "textures": [{"property": "_MainTex", "name": "metal_albedo",
+                                "png": base64.b64encode(tiny_png((180, 180, 190, 255))).decode(),
+                                "downscaled": False, "tiling": [2, 1, 0, 0]},
+                               {"property": "_BumpMap", "name": "metal_normal",
+                                "png": base64.b64encode(tiny_png((128, 128, 255, 255))).decode(),
+                                "downscaled": False, "tiling": [1, 1, 0, 0]}],
+                  "keywords": ["_NORMALMAP"]})
+    gem = material("Gem", "Custom/GemTransparent", None)
+    gem.update({"renderQueue": 3000, "floats": {"_SrcBlend": 5, "_DstBlend": 10, "_ZWrite": 0},
+                "colors": {"_TintColor": [0.3, 1, 0.6, 0.7]}, "vectors": {"_ScrollSpeed": [0, 0.5, 0, 0]},
+                "textures": [], "keywords": []})
+    h6 = hand("assets/fancy.prefab",
+              [part("Ring", box(0, 0, 0.6, 0.05, 0.05, 0.01, "Ring"), [0]),
+               part("Blade", cylinder(10, 0.015), [0]),
+               part("Gem", box(0, 0, -0.1, 0.01, 0.01, 0.01, "Gem"), [1])],
+              [metal, gem])
+    for i, n in enumerate([1, 2, 3]):
+        h6["parts"][i]["node"] = n
+    h6["nodes"] = [{"path": "", "parent": -1, "position": [0, 0, 0], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1]},
+                   {"path": "Ring", "parent": 0, "position": [0, 0, 0.6], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1]},
+                   {"path": "Blade", "parent": 0, "position": [0, 0, 0], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1]},
+                   {"path": "Gem", "parent": 0, "position": [0, 0, -0.1], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1]}]
+    h6["clips"] = [clip]
+    info6 = info_v2("Materials And Motion")
+    info6["_colorSchemes"] = [{"useOverride": True, "colorScheme": {"saberAColor": {"r": 1, "g": 0.2, "b": 0.6, "a": 1},
+                                                                    "saberBColor": {"r": 0.1, "g": 0.9, "b": 1, "a": 1}}}]
+    info6["_difficultyBeatmapSets"][0]["_difficultyBeatmaps"][0]["_beatmapColorSchemeIdx"] = 0
+    saber6 = {"type": "Both", "asset": "assets/fancy.prefab"}
+    write_case("06-materials-colors-animation", info6, {"ExpertPlus.dat": v3_events([assign(0, saber6)])},
+               source("06-materials-colors-animation", "Materials And Motion", h6, h6))
     print("fixtures written to", os.path.normpath(ROOT))
 
 

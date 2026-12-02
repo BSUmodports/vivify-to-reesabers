@@ -4,6 +4,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstdio>
+#include <functional>
 #include <set>
 
 #include "vtr/Glb.hpp"
@@ -269,31 +270,44 @@ TrailConversion ConvertTrail(TrailSource const& trail, Report& report, std::stri
 
   std::string textureId;
   int blending = 0;  // additive glow, like Beat Saber's own trail
+  float scrollU = 0, scrollV = 0;
+  float tiling[4] = {1, 1, 0, 0};
   if (trail.materialFound && trail.material) {
-    std::string shader = Lower(trail.material->shader);
-    if (shader.find("multiply") != std::string::npos) blending = 2;
-    else if (shader.find("additive") == std::string::npos &&
-             (shader.find("alpha") != std::string::npos || shader.find("transparent") != std::string::npos))
-      blending = 1;
+    auto const& tm = *trail.material;
+    blending = materials::TrailBlending(tm);
+    bool fromBlend = tm.Float("_SrcBlend") && tm.Float("_DstBlend");
     report.Property(feature, "trail shader", PropertyStatus::Approximated,
-                    "'" + trail.material->shader + "' -> ReeSabers trail material, blending " +
+                    "'" + tm.shader + "' -> ReeSabers trail material, blending " +
                         (blending == 0 ? "additive" : blending == 1 ? "normal" : "multiply") +
-                        " (custom trail shaders are not reproduced)");
-    if (!trail.material->mainTextureName.empty()) {
-      if (pkg != nullptr && !trail.material->mainTexturePng.empty()) {
-        textureId = AddTexture(*pkg, trail.material->mainTextureName, trail.material->mainTexturePng);
+                        (fromBlend ? " (from _SrcBlend/_DstBlend)" : " (from the shader name)") +
+                        "; custom trail shader math is not reproduced");
+    // Texture: _MainTex slot (0.1.0 sources) or the legacy main-texture fields.
+    TextureSlot main{"_MainTex", tm.mainTextureName, tm.mainTexturePng, tm.mainTextureDownscaled};
+    if (auto const* slot = tm.Texture("_MainTex"); slot != nullptr && !slot->name.empty()) main = *slot;
+    if (!main.name.empty()) {
+      if (pkg != nullptr && !main.png.empty()) {
+        textureId = AddTexture(*pkg, main.name, main.png);
+        tiling[0] = main.scaleX;
+        tiling[1] = main.scaleY;
+        tiling[2] = main.offsetX;
+        tiling[3] = main.offsetY;
         report.Property(feature, "trail texture", PropertyStatus::Approximated,
-                        "'" + trail.material->mainTextureName + "' embedded as " + textureId +
-                            (trail.material->mainTextureDownscaled ? " (downscaled to 1024 px)" : "") +
-                            "; the map shader's own UV/animation effects are not reproduced");
+                        "'" + main.name + "' embedded as " + textureId +
+                            (main.downscaled ? " (downscaled to 1024 px)" : ""));
       } else {
         report.Property(feature, "trail texture", PropertyStatus::Unsupported,
-                        "'" + trail.material->mainTextureName + "' could not be read from the bundle");
+                        "'" + main.name + "' could not be read from the bundle");
       }
     }
-    if (trail.material->color)
-      report.Property(feature, "trail color", PropertyStatus::Skipped,
-                      "trail follows the saber color; material colors arrive with VTR 0.1.0");
+    Report scratch;
+    auto mapping = materials::Map(tm, scratch, "trail");
+    scrollU = mapping.uvScroll[0];
+    scrollV = mapping.uvScroll[1];
+    if (scrollU != 0 || scrollV != 0)
+      report.Property(feature, "trail uv scroll", PropertyStatus::Approximated,
+                      Fmt(scrollU) + ", " + Fmt(scrollV) + " per second from shader properties");
+    report.Property(feature, "trail color", PropertyStatus::Converted,
+                    "follows the game's saber colour, as Vivify-Quest colours map trails");
   } else {
     report.Warn("trail.material_missing", subject,
                 "trail material '" + a.asset + "' was not found in the bundle; a default trail was used");
@@ -318,8 +332,8 @@ TrailConversion ConvertTrail(TrailSource const& trail, Report& report, std::stri
   general.Set("customTextureId", textureId);
   general.Set("opacityTextureId", "");
   general.Set("animationLayout", AnimationLayout());
-  general.Set("tilingLayout", Layout(1, 1, 0, 0));
-  general.Set("uvScroll", Vec2(0, 0));
+  general.Set("tilingLayout", Layout(tiling[0], tiling[1], tiling[2], tiling[3]));
+  general.Set("uvScroll", Vec2(scrollU, scrollV));
   general.Set("blendingMode", blending);
   general.Set("alwaysOnTop", false);
   general.Set("renderQueue", 2999);
@@ -338,6 +352,94 @@ TrailConversion ConvertTrail(TrailSource const& trail, Report& report, std::stri
   AddTail(cfg, "Trail (Vivify)");
   cfg.Set("LocalTransform", Transform(pos));
   return {Module(kModuleSimpleTrail, 1, std::move(cfg))};
+}
+
+json::Value GroupModule(std::string const& name, index::Vec3 pivot, index::Vec3 degreesPerSec,
+                        std::vector<json::Value> children) {
+  json::Value cfg = json::Value::MakeObject();
+  AddTail(cfg, name);
+  cfg.Set("LocalTransform", Transform(pivot));
+  if (degreesPerSec.x != 0 || degreesPerSec.y != 0 || degreesPerSec.z != 0)
+    cfg.Set("RotationSpeed", V3(degreesPerSec.x, degreesPerSec.y, degreesPerSec.z));
+  json::Value m = Module(kModuleGroup, 1, std::move(cfg));
+  m.Set("Children", json::Value(json::Array(std::make_move_iterator(children.begin()),
+                                            std::make_move_iterator(children.end()))));
+  return m;
+}
+
+void ApplyMaterial(json::Value& module, materials::Mapping const& map, MaterialTextures const& tex) {
+  auto* cfg = module.FindMut("Config");
+  auto* mat = cfg->FindMut("MaterialSettings");
+  Color base = map.followsSaberColor ? Color{1, 1, 1, 0} : Color{map.fixedColor.r, map.fixedColor.g, map.fixedColor.b, 0};
+  mat->Set("color", Rgba(base.r, base.g, base.b, base.a));
+  mat->Set("opacity", map.opacity);
+  mat->Set("metallic", map.metallic);
+  mat->Set("roughness", map.roughness);
+  mat->Set("renderQueue", map.renderQueue);
+  mat->Set("cullMode", map.cullMode);
+  mat->Set("depthWrite", map.depthWrite);
+  mat->Set("opaque", map.opaque);
+  auto* ts = cfg->FindMut("TexturesSettings");
+  auto slot = [&](char const* key, std::string const& id) { ts->Set(key, id.empty() ? std::string("None") : id); };
+  slot("mainTextureId", tex.main);
+  slot("normalMapTextureId", tex.normal);
+  slot("glowMapTextureId", tex.glow);
+  slot("metallicMapTextureId", tex.metallic);
+  ts->Set("tilingLayout", Layout(map.tiling[0], map.tiling[1], map.tiling[2], map.tiling[3]));
+  ts->Set("uvScroll", Vec2(map.uvScroll[0], map.uvScroll[1]));
+  // Colour: follow the game's saber colour (as Vivify-Quest tints _Color), or
+  // force the material's own colour: Multiply by white keeps base colour.
+  auto* co = cfg->FindMut("ColorOverride");
+  if (map.followsSaberColor) {
+    cfg->Set("ForceColorOverride", false);
+    co->Set("colorSource", 1);  // Game Saber Color
+  } else {
+    cfg->Set("ForceColorOverride", true);
+    co->Set("type", 0);  // Multiply
+    co->Set("hue", 0.0);
+    co->Set("saturation", 0.0);
+    co->Set("value", 1.0);
+    co->Set("colorSource", 0);  // this override
+  }
+}
+
+void ApplyUvScroll(json::Value& module, float u, float v) {
+  module.FindMut("Config")->FindMut("TexturesSettings")->Set("uvScroll", Vec2(u, v));
+}
+
+void ApplyLoopDriver(json::Value& module, animation::Loop const& loop) {
+  auto* drivers = module.FindMut("Config")->FindMut("MaterialSettings")->FindMut("maskSettings")->FindMut("drivers");
+  if (drivers == nullptr || !drivers->IsArray() || drivers->AsArray().empty()) return;
+  json::Value d = json::Value::MakeObject();
+  d.Set("valueType", 9);  // Time loop
+  d.Set("increaseResistance", 0.0);
+  d.Set("decreaseResistance", 0.0);
+  json::Value maps = MappingBlock();
+  auto curve = [&](auto value) {
+    json::Value points = json::Value::MakeArray();
+    for (auto const& p : loop.curve) {
+      json::Value pt = json::Value::MakeObject();
+      pt.Set("time", p.time * loop.period);
+      pt.Set("value", value(p));
+      points.Push(std::move(pt));
+    }
+    json::Value c = json::Value::MakeObject();
+    c.Set("interpolationType", 1);
+    c.Set("controlPoints", std::move(points));
+    return c;
+  };
+  if (loop.kind == animation::Loop::Kind::Scale) {
+    maps.Set("scaleOverValue", curve([](animation::CurvePoint const& p) { return json::Value(p.value[0]); }));
+  } else {
+    maps.Set("colorOverValue", curve([](animation::CurvePoint const& p) {
+               return Rgba(p.value[0], p.value[1], p.value[2], 1.0f);
+             }));
+    maps.Set("alphaOverValue", curve([](animation::CurvePoint const& p) { return json::Value(p.value[3]); }));
+  }
+  maps.Set("valueFrom", 0.0);
+  maps.Set("valueTo", loop.period);
+  d.Set("mappings", std::move(maps));
+  drivers->MutArray()[0] = std::move(d);
 }
 
 Package NewPackage(std::string const& presetName, std::string const& fileStem, std::string const& description) {
@@ -433,13 +535,18 @@ ValidationResult Validate(std::string const& packageBytes) {
       r.error = "root has no Modules array";
       return r;
     }
-    for (auto const& m : modules->AsArray()) {
+    // Modules nest: groups (reezonate.empty) hold Children.
+    std::function<bool(json::Value const&, int)> check = [&](json::Value const& m, int depth) -> bool {
+      if (depth > 16) {
+        r.error = "modules nest too deeply";
+        return false;
+      }
       r.modules++;
       std::string id = m.GetString("ModuleId").value_or("");
       auto const* cfg = m.Find("Config");
       if (cfg == nullptr || !cfg->IsObject()) {
         r.error = "module '" + id + "' has no Config";
-        return r;
+        return false;
       }
       if (id == kModuleCustomModel) {
         r.models++;
@@ -448,17 +555,17 @@ ValidationResult Validate(std::string const& packageBytes) {
         auto norm = paths::NormalizeRelative(modelId, 160);
         if (!norm || *norm != modelId) {
           r.error = "model id '" + modelId + "' is not a safe relative path";
-          return r;
+          return false;
         }
         auto g = files->find("geometry/" + modelId);
         if (g == files->end()) {
           r.error = "model '" + modelId + "' is missing from geometry/";
-          return r;
+          return false;
         }
         auto summary = glb::Inspect(g->second, error);
         if (!summary) {
           r.error = "model '" + modelId + "': " + error;
-          return r;
+          return false;
         }
         r.triangles += summary->triangles;
         r.vertices += summary->vertices;
@@ -469,13 +576,30 @@ ValidationResult Validate(std::string const& packageBytes) {
         double len = ms ? ms->GetNumber("TrailLength").value_or(-1) : -1;
         if (!(len > 0)) {
           r.error = "trail has no positive TrailLength";
-          return r;
+          return false;
+        }
+      } else if (id == kModuleGroup) {
+        r.groups++;
+        if (auto const* spin = cfg->Find("RotationSpeed")) {
+          for (char const* k : {"x", "y", "z"}) {
+            auto v = spin->GetNumber(k);
+            if (!v || !std::isfinite(*v)) {
+              r.error = "group RotationSpeed is not a vector";
+              return false;
+            }
+          }
         }
       } else {
         r.error = "unexpected module id '" + id + "'";
-        return r;
+        return false;
       }
-    }
+      if (auto const* children = m.Find("Children"); children != nullptr && children->IsArray())
+        for (auto const& c : children->AsArray())
+          if (!check(c, depth + 1)) return false;
+      return true;
+    };
+    for (auto const& m : modules->AsArray())
+      if (!check(m, 0)) return r;
   }
   for (auto const& [name, data] : *files) {
     if (name == "preset.json") continue;

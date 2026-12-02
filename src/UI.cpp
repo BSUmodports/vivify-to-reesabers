@@ -116,6 +116,8 @@ struct RightWidgets {
   HMUI::CurvedTextMeshPro* shaders = nullptr;
   HMUI::CurvedTextMeshPro* mesh = nullptr;
   HMUI::CurvedTextMeshPro* fps = nullptr;
+  HMUI::CurvedTextMeshPro* materials = nullptr;
+  HMUI::CurvedTextMeshPro* animations = nullptr;
   HMUI::CurvedTextMeshPro* warnings = nullptr;
   HMUI::CurvedTextMeshPro* status = nullptr;
   UnityEngine::UI::Button* tryOn = nullptr;
@@ -167,6 +169,13 @@ void LeftViewController::DidActivate(bool firstActivation, bool, bool) {
                                                         Config::Get().Save();
                                                       })->get_gameObject(),
                              "Embed the map's saber and trail textures in the preset.");
+    BSML::Lite::AddHoverHint(BSML::Lite::CreateToggle(parent, "Read animations", config.readAnimations,
+                                                      [](bool v) {
+                                                        Config::Get().readAnimations = v;
+                                                        Config::Get().Save();
+                                                      })->get_gameObject(),
+                             "Sample the saber's animations so spins, pulses, colour loops and texture scrolls "
+                             "can be converted.");
     BSML::Lite::CreateToggle(parent, "Show 3D preview", config.showPreview, [](bool v) {
       Config::Get().showPreview = v;
       Config::Get().Save();
@@ -344,6 +353,11 @@ void RightViewController::DidActivate(bool firstActivation, bool, bool) {
     gRight.placeholder->set_alignment(TMPro::TextAlignmentOptions::Center);
     gRight.shaders = Text(root->get_transform(), "", 3.2f);
     gRight.mesh = Text(root->get_transform(), "", 3.2f);
+    gRight.materials = Text(root->get_transform(), "", 3.2f);
+    gRight.animations = Text(root->get_transform(), "", 3.2f);
+    BSML::Lite::AddHoverHint(gRight.animations->get_gameObject(),
+                             "ReeSabers has no keyframe animation. Steady spins, scale and colour loops and texture "
+                             "scrolls are converted; other movement is listed under the warnings.");
     gRight.fps = Text(root->get_transform(), "", 3.2f);
     BSML::Lite::AddHoverHint(gRight.fps->get_gameObject(),
                              "An estimate, not a measurement: Quest 2 at 90 Hz, ~1.2M triangles per frame, 0.02 ms "
@@ -405,6 +419,12 @@ void RightViewController::Refresh() {
                            (m.sourceShaderCount ? "  <color=#aaaaaa>(map used " + Count(*m.sourceShaderCount) + ")</color>" : ""));
   bool polys = Config::Get().meshCountMode == MeshCountMode::Polygons;
   gRight.mesh->set_text(std::string(polys ? "Polygons: " : "Triangles: ") + na(polys ? m.polygons : m.triangles));
+  gRight.materials->set_text("Materials: " + na(m.materials) + "   Textures: " + na(m.textures));
+  if (m.animationTracks && *m.animationTracks > 0)
+    gRight.animations->set_text("Animations: " + Count(*m.animationsConverted) + " of " + Count(*m.animationTracks) +
+                                " animated values converted");
+  else
+    gRight.animations->set_text(r ? "Animations: none found" : "Animations: N/A");
   if (m.fps)
     gRight.fps->set_text("Est. FPS impact: ~" + Fmt("%.2f", m.fps->costMs) + " ms/frame (" +
                          Fmt("%.1f", m.fps->budgetPercent) + "% of 90 Hz), est. " + Fmt("%.0f", m.fps->estimatedFps) +

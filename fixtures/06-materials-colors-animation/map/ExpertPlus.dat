@@ -1,0 +1,18 @@
+{
+ "version": "3.3.0",
+ "colorNotes": [],
+ "customData": {
+  "customEvents": [
+   {
+    "b": 0,
+    "t": "AssignObjectPrefab",
+    "d": {
+     "saber": {
+      "type": "Both",
+      "asset": "assets/fancy.prefab"
+     }
+    }
+   }
+  ]
+ }
+}

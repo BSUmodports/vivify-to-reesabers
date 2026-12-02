@@ -17,7 +17,9 @@
 #include <string>
 #include <vector>
 
+#include "vtr/Animation.hpp"
 #include "vtr/Diagnostics.hpp"
+#include "vtr/Materials.hpp"
 #include "vtr/Json.hpp"
 #include "vtr/SaberSource.hpp"
 #include "vtr/Zip.hpp"
@@ -31,6 +33,7 @@ inline constexpr bool kFormatVerifiedInGame = false;
 
 inline constexpr char const* kModuleCustomModel = "reezonate.custom-model";
 inline constexpr char const* kModuleSimpleTrail = "reezonate.simple-trail";
+inline constexpr char const* kModuleGroup = "reezonate.empty";
 inline constexpr int kRootSaber = 0;
 
 json::Value Transform(index::Vec3 position = {}, index::Vec3 rotationEuler = {}, index::Vec3 scale = {1, 1, 1});
@@ -64,13 +67,30 @@ std::string AddTexture(Package& pkg, std::string const& name, std::string const&
 TrailConversion ConvertTrail(TrailSource const& trail, Report& report, std::string const& subject,
                              Package* pkg = nullptr);
 
+// ReeSabers 0.4 group: moves `children` together, positioned at `pivot`, and
+// spins them at `degreesPerSec` (RotationSpeed, omitted when all zero).
+json::Value GroupModule(std::string const& name, index::Vec3 pivot, index::Vec3 degreesPerSec,
+                        std::vector<json::Value> children);
+
+struct MaterialTextures {
+  std::string main, normal, glow, metallic;  // texture ids ("" = none)
+};
+// Writes a material mapping into a reezonate.custom-model module: surface,
+// transparency, culling, texture slots, tiling, UV scroll and colour mode.
+void ApplyMaterial(json::Value& module, materials::Mapping const& mapping, MaterialTextures const& textures);
+
+// Puts a Time-loop driver (valueType 9) on a model module's first driver slot.
+void ApplyLoopDriver(json::Value& module, animation::Loop const& loop);
+// Sets a model module's UV scroll (units per second).
+void ApplyUvScroll(json::Value& module, float u, float v);
+
 Package NewPackage(std::string const& presetName, std::string const& fileStem, std::string const& description);
 void AddModule(Package& pkg, json::Value module);
 
 struct ValidationResult {
   bool ok = false;
   std::string error;
-  size_t modules = 0, models = 0, trails = 0, textures = 0;
+  size_t modules = 0, models = 0, trails = 0, textures = 0, groups = 0;
   size_t triangles = 0, vertices = 0;
 };
 

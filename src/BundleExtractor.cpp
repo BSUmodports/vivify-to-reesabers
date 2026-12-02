@@ -24,6 +24,7 @@
 #include "UnityEngine/Transform.hpp"
 #include "UnityEngine/Vector2.hpp"
 #include "UnityEngine/Vector3.hpp"
+#include "VTR/AnimationSampler.hpp"
 #include "VTR/Common.hpp"
 #include "VTR/Config.hpp"
 #include "VTR/Trace.hpp"
@@ -36,6 +37,7 @@ namespace {
 
 constexpr size_t kMaxVertices = 2'000'000;
 constexpr size_t kMaxRenderers = 512;
+constexpr size_t kMaxNodes = 512;
 
 using Mat4 = std::array<float, 16>;  // column-major
 
@@ -150,37 +152,94 @@ std::string TextureToPng(UnityEngine::Texture* tex, bool& downscaled, std::strin
   return vtr::png::EncodeRgba(ow, oh, reinterpret_cast<uint8_t const*>(rgba.data()));
 }
 
+// Texture properties whose pixels VTR embeds (they have a ReeSabers slot).
+bool WantsPixels(std::string const& property) {
+  static char const* const kSlots[] = {"_MainTex", "_BaseMap",     "_MainTexture", "_Albedo",      "_BumpMap",
+                                       "_NormalMap", "_Normal",    "_EmissionMap", "_GlowMap",     "_EmissionTex",
+                                       "_MetallicGlossMap", "_MetallicMap"};
+  for (char const* k : kSlots)
+    if (property == k) return true;
+  return false;
+}
+
+// Reads every property the material's shader declares (0.1.0), plus pixels of
+// the textures that have a ReeSabers slot. Never runs the shader.
 vtr::MaterialInfo ReadMaterial(UnityEngine::Material* material) {
   vtr::MaterialInfo info;
   info.name = static_cast<std::string>(material->get_name());
+  info.renderQueue = material->get_renderQueue();
+  if (auto kw = material->get_shaderKeywords())
+    for (auto const& k : kw) info.keywords.push_back(static_cast<std::string>(k));
   auto shader = material->get_shader();
-  if (shader) info.shader = static_cast<std::string>(shader->get_name());
-  if (material->HasProperty("_Color")) {
-    auto c = material->GetColor("_Color");
-    info.color = vtr::Color{c.r, c.g, c.b, c.a};
-  }
-  // _MainTex first; custom map shaders often name their texture differently,
-  // so fall back to the first texture property that is set.
-  UnityW<UnityEngine::Texture> tex;
-  if (material->HasProperty("_MainTex")) tex = material->get_mainTexture();
-  if (!tex) {
-    auto names = material->GetTexturePropertyNames();
-    if (names)
-      for (auto const& n : names) {
-        tex = material->GetTexture(n);
-        if (tex) break;
+  bool const readPixels = Config::Get().readTextures;
+  if (shader) {
+    info.shader = static_cast<std::string>(shader->get_name());
+    int count = std::min(shader->GetPropertyCount(), 128);
+    bool havePixels = false;
+    for (int i = 0; i < count; i++) {
+      StringW nameW = shader->GetPropertyName(i);
+      std::string name = static_cast<std::string>(nameW);
+      int type = shader->GetPropertyType(i).value__;
+      switch (type) {
+        case 0: {  // Color
+          auto c = material->GetColor(nameW);
+          info.colors[name] = vtr::Color{c.r, c.g, c.b, c.a};
+          break;
+        }
+        case 1: {  // Vector
+          auto v = material->GetVector(nameW);
+          info.vectors[name] = {v.x, v.y, v.z, v.w};
+          break;
+        }
+        case 2:
+        case 3:
+        case 5:  // Float, Range, Int
+          info.floats[name] = material->GetFloat(nameW);
+          break;
+        case 4: {  // Texture
+          vtr::TextureSlot slot;
+          slot.property = name;
+          auto tex = material->GetTexture(nameW);
+          auto scale = material->GetTextureScale(nameW);
+          auto offset = material->GetTextureOffset(nameW);
+          slot.scaleX = scale.x;
+          slot.scaleY = scale.y;
+          slot.offsetX = offset.x;
+          slot.offsetY = offset.y;
+          if (tex) {
+            slot.name = static_cast<std::string>(tex->get_name());
+            if (slot.name.empty()) slot.name = info.name + name;
+            // Pixels for slots ReeSabers has, or the first texture when none of those exist.
+            bool want = WantsPixels(name) || !havePixels;
+            if (readPixels && want) {
+              Trace::Step("texture " + slot.name + " (" + name + " of material " + info.name + ")");
+              std::string why;
+              slot.png = TextureToPng(tex.unsafePtr(), slot.downscaled, why);
+              if (slot.png.empty()) Log.info("texture {} not read: {}", slot.name, why);
+              havePixels |= !slot.png.empty();
+            }
+          }
+          info.textures.push_back(std::move(slot));
+          break;
+        }
+        default:
+          break;
       }
-  }
-  if (tex) {
-    info.mainTextureName = static_cast<std::string>(tex->get_name());
-    if (info.mainTextureName.empty()) info.mainTextureName = info.name + "_texture";
-    info.mainTextureReadable = tex->get_isReadable();
-    if (Config::Get().readTextures) {
-      Trace::Step("texture " + info.mainTextureName + " (material " + info.name + ")");
-      std::string why;
-      info.mainTexturePng = TextureToPng(tex.unsafePtr(), info.mainTextureDownscaled, why);
-      if (info.mainTexturePng.empty()) Log.info("texture {} not read: {}", info.mainTextureName, why);
     }
+  }
+  if (auto it = info.colors.find("_Color"); it != info.colors.end()) info.color = it->second;
+  // Legacy main-texture fields (kept for 0.0.x consumers): _MainTex, else the first read texture.
+  vtr::TextureSlot const* main = info.Texture("_MainTex");
+  if (main == nullptr || main->name.empty())
+    for (auto const& t : info.textures)
+      if (!t.png.empty()) {
+        main = &t;
+        break;
+      }
+  if (main != nullptr && !main->name.empty()) {
+    info.mainTextureName = main->name;
+    info.mainTexturePng = main->png;
+    info.mainTextureDownscaled = main->downscaled;
   }
   return info;
 }
@@ -251,6 +310,31 @@ std::optional<vtr::HandSource> ExtractHand(UnityEngine::AssetBundle* bundle, std
   hand.prefabFound = true;
   auto* root = go->get_transform().unsafePtr();
 
+  // 0.1.0: the hierarchy (parents before children), for animation grouping.
+  std::vector<UnityEngine::Transform*> nodes;
+  auto transforms = go->GetComponentsInChildren(csTypeOf(UnityEngine::Transform*), true);
+  for (auto const& c : transforms) {
+    auto* t = il2cpp_utils::try_cast<UnityEngine::Transform>(const_cast<UnityEngine::Component*>(c.unsafePtr())).value_or(nullptr);
+    if (t == nullptr || nodes.size() >= kMaxNodes) continue;
+    vtr::NodeInfo n;
+    n.path = t == root ? std::string() : NodePath(t, root);
+    auto parent = t->get_parent().unsafePtr();
+    auto pit = std::find(nodes.begin(), nodes.end(), parent);
+    n.parent = t == root || pit == nodes.end() ? -1 : static_cast<int>(pit - nodes.begin());
+    auto p = t->get_localPosition();
+    auto q = t->get_localRotation();
+    auto sc = t->get_localScale();
+    n.position = {p.x, p.y, p.z};
+    n.rotation = {q.x, q.y, q.z, q.w};
+    n.scale = {sc.x, sc.y, sc.z};
+    nodes.push_back(t);
+    hand.nodes.push_back(std::move(n));
+  }
+  auto nodeIndex = [&](UnityEngine::Transform* t) {
+    auto it = std::find(nodes.begin(), nodes.end(), t);
+    return it == nodes.end() ? -1 : static_cast<int>(it - nodes.begin());
+  };
+
   auto renderers = go->GetComponentsInChildren<UnityEngine::Renderer*>(true);
   hand.rendererCount = renderers.size();
   size_t count = 0;
@@ -284,6 +368,7 @@ std::optional<vtr::HandSource> ExtractHand(UnityEngine::AssetBundle* bundle, std
     vtr::MeshPart part;
     part.name = name;
     part.skinned = skinned;
+    part.node = nodeIndex(node);
     std::string error = ReadMesh(mesh, ToSaberSpace(node, root), part.mesh);
     if (!error.empty()) {
       hand.skippedRenderers.push_back(name + ": " + error);
@@ -310,6 +395,10 @@ std::optional<vtr::HandSource> ExtractHand(UnityEngine::AssetBundle* bundle, std
       }
     }
     hand.parts.push_back(std::move(part));
+  }
+  if (Config::Get().readAnimations) {
+    Trace::Step("sample animations of " + assetPath);
+    SampleAnimations(go, nodes, hand, report);
   }
   return hand;
 }

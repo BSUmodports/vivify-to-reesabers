@@ -3,7 +3,9 @@
 #include <map>
 #include <set>
 
+#include "vtr/Animation.hpp"
 #include "vtr/Glb.hpp"
+#include "vtr/Materials.hpp"
 #include "vtr/Hash.hpp"
 #include "vtr/Paths.hpp"
 
@@ -27,7 +29,26 @@ struct HandOutput {
   std::set<std::string> sourceShaders;
   std::set<std::string> outputMaterials;
   bool lostContent = false;  // something the map asked for did not make it
+  size_t materials = 0, animationTracks = 0, animationsConverted = 0;
+  json::Value materialColors = json::Value::MakeArray();
 };
+
+// The game's default saber colours (Beat Saber's default scheme), used only to
+// show "follows the saber colour" in the preview.
+Color DefaultSaberColor(std::string const& hand) {
+  return hand == "left" ? Color{0.784f, 0.078f, 0.078f, 1} : Color{0.157f, 0.557f, 0.824f, 1};
+}
+
+// Copy of `mesh` moved by -pivot (geometry inside a spin group is relative to its pivot).
+MeshData Offset(MeshData const& mesh, index::Vec3 pivot) {
+  MeshData m = mesh;
+  for (size_t i = 0; i + 2 < m.positions.size(); i += 3) {
+    m.positions[i] -= pivot.x;
+    m.positions[i + 1] -= pivot.y;
+    m.positions[i + 2] -= pivot.z;
+  }
+  return m;
+}
 
 bool SameTrail(std::optional<TrailSource> const& a, std::optional<TrailSource> const& b) {
   if (a.has_value() != b.has_value()) return false;
@@ -61,8 +82,19 @@ HandOutput BuildHand(std::string const& label, std::string const& presetName, st
         report.Property("model", skipped, PropertyStatus::Unsupported, "renderer not converted");
         out.lostContent = true;
       }
-      // Group (part, submesh) by material: one ReeSabers model module per material.
-      std::map<int, std::vector<std::pair<size_t, size_t>>> groups;
+      // 0.1.0: animations decide grouping (parts under a spinning node go in a
+      // spinning group); materials decide one model module per material.
+      animation::Plan anim = animation::Analyze(*hand, report, subject);
+      out.animationTracks += anim.tracks;
+      out.animationsConverted += anim.converted;
+      if (anim.tracks > 0 || anim.converted > 0) out.lostContent |= anim.unsupported > 0;
+
+      struct Key {
+        int spin;  // index into anim.spins, -1 = none
+        int mat;
+        bool operator<(Key const& o) const { return spin != o.spin ? spin < o.spin : mat < o.mat; }
+      };
+      std::map<Key, std::vector<std::pair<size_t, size_t>>> groups;
       for (size_t p = 0; p < hand->parts.size(); p++) {
         auto const& part = hand->parts[p];
         std::string err = part.mesh.Validate();
@@ -74,29 +106,54 @@ HandOutput BuildHand(std::string const& label, std::string const& presetName, st
         if (part.skinned)
           report.Property("model", part.name, PropertyStatus::Approximated,
                           "skinned mesh converted in its bind pose (no bones/animation)");
+        auto const* spin = anim.SpinFor(*hand, part.node);
+        int spinIndex = spin ? static_cast<int>(spin - anim.spins.data()) : -1;
         for (size_t s = 0; s < part.mesh.submeshes.size(); s++) {
           if (part.mesh.submeshes[s].empty()) continue;
           int mat = s < part.materialIndices.size() ? part.materialIndices[s] : -1;
           if (mat >= static_cast<int>(hand->materials.size())) mat = -1;
-          groups[mat].emplace_back(p, s);
+          groups[{spinIndex, mat}].emplace_back(p, s);
         }
       }
+
+      std::map<int, std::vector<json::Value>> spinChildren;  // spin index -> model modules
+      std::map<int, materials::Mapping> mappings;            // per material, mapped once
+      std::set<std::string> reportedTextures;               // report each texture once
       size_t k = 0;
-      for (auto const& [mat, members] : groups) {
+      for (auto const& [key, members] : groups) {
+        int const mat = key.mat;
         std::string matName = mat >= 0 ? hand->materials[mat].name : std::string("Default");
         if (mat >= 0 && !hand->materials[mat].shader.empty()) out.sourceShaders.insert(hand->materials[mat].shader);
+        if (mat >= 0 && !mappings.count(mat)) {
+          mappings[mat] = materials::Map(hand->materials[mat], report, subject + "/" + matName);
+          auto const& mp = mappings[mat];
+          json::Value mc = json::Value::MakeObject();
+          mc.Set("hand", label);
+          mc.Set("material", matName);
+          mc.Set("followsSaberColor", mp.followsSaberColor);
+          mc.Set("fixedColor", mp.followsSaberColor ? json::Value() : json::Value(ToHex(mp.fixedColor)));
+          auto const& src = hand->materials[mat];
+          mc.Set("materialColor", src.color ? json::Value(ToHex(*src.color)) : json::Value());
+          out.materialColors.Push(std::move(mc));
+        }
+        materials::Mapping const fallback;
+        materials::Mapping const& mapping = mat >= 0 ? mappings[mat] : fallback;
+        animation::Spin const* spin = key.spin >= 0 ? &anim.spins[static_cast<size_t>(key.spin)] : nullptr;
+
+        std::vector<MeshData> moved;  // keeps offset copies alive for glb::Write
+        moved.reserve(members.size());
         std::vector<glb::Primitive> prims;
-        uint32_t base = static_cast<uint32_t>(out.preview.mesh.VertexCount());
         std::vector<uint32_t> previewTris;
         for (auto const& [p, s] : members) {
           auto const& mesh = hand->parts[p].mesh;
-          prims.push_back({&mesh, s, Color{}, matName});
+          moved.push_back(spin ? Offset(mesh, spin->pivot) : mesh);
+          prims.push_back({&moved.back(), s, Color{}, matName});
           out.triangles += mesh.submeshes[s].size() / 3;
           MeshData single;
           single.positions = mesh.positions;
           single.submeshes = {mesh.submeshes[s]};
           out.polygons += metrics::PolygonCount(single);
-          // Preview: append this submesh's vertices.
+          // Preview (rest pose, saber space).
           uint32_t at = static_cast<uint32_t>(out.preview.mesh.VertexCount());
           out.preview.mesh.positions.insert(out.preview.mesh.positions.end(), mesh.positions.begin(),
                                             mesh.positions.end());
@@ -106,8 +163,8 @@ HandOutput BuildHand(std::string const& label, std::string const& presetName, st
             out.preview.mesh.normals.resize(out.preview.mesh.positions.size(), 0.0f);
           for (uint32_t i : mesh.submeshes[s]) previewTris.push_back(at + i);
         }
-        (void)base;
         out.preview.mesh.submeshes.push_back(std::move(previewTris));
+        out.preview.submeshColors.push_back(mapping.followsSaberColor ? DefaultSaberColor(label) : mapping.fixedColor);
         std::string modelId = label + "-" + std::to_string(k++) + ".glb";
         std::string glbBytes = glb::Write(prims, matName);
         std::string err;
@@ -120,32 +177,68 @@ HandOutput BuildHand(std::string const& label, std::string const& presetName, st
         out.vertices += summary->vertices;
         out.draws += prims.size();
         pkg.geometry.push_back({"geometry/" + modelId, std::move(glbBytes)});
-        std::string textureId;
-        if (mat >= 0) {
-          auto const& m = hand->materials[mat];
-          if (!m.mainTexturePng.empty()) {
-            textureId = reesabers::AddTexture(pkg, m.mainTextureName, m.mainTexturePng);
-            report.Property("model", "texture " + m.mainTextureName, PropertyStatus::Approximated,
-                            "embedded as " + textureId + " (main texture only" +
-                                (m.mainTextureDownscaled ? ", downscaled to 1024 px" : "") + ")");
-          } else if (!m.mainTextureName.empty()) {
-            report.Property("model", "texture " + m.mainTextureName, PropertyStatus::Unsupported,
-                            "could not be read from the bundle");
+
+        // Textures for every mapped slot.
+        reesabers::MaterialTextures tex;
+        auto add = [&](std::optional<TextureSlot> const& slot, std::string& id, char const* what) {
+          if (!slot) return;
+          bool first = reportedTextures.insert(std::string(what) + "|" + slot->name).second;
+          if (slot->png.empty()) {
+            if (first)
+              report.Property("model", std::string(what) + " " + slot->name, PropertyStatus::Unsupported,
+                              "could not be read from the bundle");
+            return;
+          }
+          id = reesabers::AddTexture(pkg, slot->name, slot->png);
+          if (first)
+            report.Property("model", std::string(what) + " " + slot->name, PropertyStatus::Converted,
+                            "embedded as " + id + (slot->downscaled ? " (downscaled to 1024 px)" : ""));
+        };
+        add(mapping.main, tex.main, "texture");
+        add(mapping.normal, tex.normal, "normal map");
+        add(mapping.glow, tex.glow, "glow map");
+        add(mapping.metallicMap, tex.metallic, "metallic map");
+
+        json::Value module = reesabers::CustomModelModule(matName, modelId);
+        reesabers::ApplyMaterial(module, mapping, tex);
+        // Animation on these parts: first matching loop driver / UV scroll.
+        for (auto const& loop : anim.loops) {
+          bool applies = false;
+          for (auto const& [p, s] : members) applies |= hand->IsUnder(hand->parts[p].node, loop.node);
+          if (applies) {
+            reesabers::ApplyLoopDriver(module, loop);
+            break;
           }
         }
-        reesabers::AddModule(pkg, reesabers::CustomModelModule(matName, modelId, textureId));
-        out.outputMaterials.insert("model-lit");
+        for (auto const& scroll : anim.scrolls) {
+          bool applies = false;
+          for (auto const& [p, s] : members) applies |= hand->parts[p].node == scroll.node;
+          if (applies) {
+            reesabers::ApplyUvScroll(module, scroll.u, scroll.v);
+            break;
+          }
+        }
+        out.materials++;
+        out.outputMaterials.insert(std::string("model-") + materials::ToString(mapping.category));
+        if (spin) {
+          spinChildren[key.spin].push_back(std::move(module));
+        } else {
+          reesabers::AddModule(pkg, std::move(module));
+        }
         modules++;
+      }
+      for (auto& [spinIndex, children] : spinChildren) {
+        auto const& spin = anim.spins[static_cast<size_t>(spinIndex)];
+        std::string node = spin.node >= 0 && spin.node < static_cast<int>(hand->nodes.size())
+                               ? hand->nodes[spin.node].path
+                               : std::string("spin");
+        reesabers::AddModule(pkg, reesabers::GroupModule("Spin: " + node, spin.pivot, spin.degreesPerSec,
+                                                         std::move(children)));
       }
       if (!groups.empty()) {
         report.Property("model", "geometry", PropertyStatus::Converted,
                         std::to_string(out.triangles) + " triangles in " + std::to_string(groups.size()) +
                             " model module(s)");
-        report.Property("model", "materials", PropertyStatus::Approximated,
-                        "ReeSabers' lit model material replaces the map's shaders; main textures are kept (full "
-                        "shader conversion arrives with VTR 0.1.0)");
-        report.Property("model", "colors", PropertyStatus::Skipped,
-                        "material and saber colors arrive with VTR 0.1.0; ReeSabers' default model color is used");
       } else if (hand->parts.empty()) {
         report.Error("model.no_geometry", subject,
                      "The saber prefab has no mesh VTR could read; see the skipped renderers for why");
@@ -217,7 +310,8 @@ ConversionResult Convert(index::MapEntry const& map, SaberSource const& source, 
                                 source.rightTrail ? &*source.rightTrail : nullptr, options, result.report));
   }
 
-  size_t tris = 0, polys = 0, verts = 0, draws = 0, trails = 0;
+  size_t tris = 0, polys = 0, verts = 0, draws = 0, trails = 0, mats = 0, texs = 0, animTracks = 0, animConverted = 0;
+  json::Value materialColors = json::Value::MakeArray();
   std::set<std::string> sourceShaders, outputMaterials;
   bool lost = false;
   for (auto& h : hands) {
@@ -230,6 +324,11 @@ ConversionResult Convert(index::MapEntry const& map, SaberSource const& source, 
       lost = true;
       continue;
     }
+    mats += h.materials;
+    texs += h.package->textures.size();
+    animTracks += h.animationTracks;
+    animConverted += h.animationsConverted;
+    for (auto const& c : h.materialColors.AsArray()) materialColors.Push(c);
     tris += h.triangles;
     polys += h.polygons;
     verts += h.vertices;
@@ -258,7 +357,34 @@ ConversionResult Convert(index::MapEntry const& map, SaberSource const& source, 
     result.metrics.convertedShaderCount = outputMaterials.size();
     result.metrics.sourceShaderCount = sourceShaders.size();
     result.metrics.fps = metrics::EstimateFps({tris * handFactor, draws * handFactor, trails * handFactor});
+    result.metrics.materials = mats;
+    result.metrics.textures = texs;
+    result.metrics.animationTracks = animTracks;
+    result.metrics.animationsConverted = animConverted;
   }
+
+  // Colours (0.1.0): what the map and its materials ask for, kept for the
+  // Color/Original export modes of VTR 0.4.0.
+  json::Value colors = json::Value::MakeObject();
+  json::Value schemes = json::Value::MakeArray();
+  for (auto const& c : map.colorSchemes) {
+    json::Value co = json::Value::MakeObject();
+    co.Set("difficulty", c.difficulty);
+    co.Set("difficultyFile", c.difficultyFile);
+    co.Set("left", c.left ? json::Value(ToHex(*c.left)) : json::Value());
+    co.Set("right", c.right ? json::Value(ToHex(*c.right)) : json::Value());
+    co.Set("source", c.source);
+    schemes.Push(std::move(co));
+  }
+  colors.Set("mapColorSchemes", std::move(schemes));
+  colors.Set("materials", std::move(materialColors));
+  colors.Set("trail", "follows the saber colour");
+  result.colors = colors;
+  if (!map.colorSchemes.empty())
+    result.report.Property("color", "map colour schemes", PropertyStatus::Converted,
+                           std::to_string(map.colorSchemes.size()) +
+                               " difficulty colour scheme(s) recorded for export; in play, ReeSabers uses the game's "
+                               "active saber colours");
 
   // Provenance: which local source was used, and what was produced.
   json::Value prov = json::Value::MakeObject();
@@ -288,6 +414,7 @@ ConversionResult Convert(index::MapEntry const& map, SaberSource const& source, 
     outputs.Push(std::move(o));
   }
   prov.Set("outputs", std::move(outputs));
+  prov.Set("colors", result.colors);
   result.provenance = std::move(prov);
   return result;
 }
@@ -321,11 +448,13 @@ json::Value ConversionResult::ToParityJson() const {
     if (i < validations.size()) {
       po.Set("modules", static_cast<uint64_t>(validations[i].modules));
       po.Set("trails", static_cast<uint64_t>(validations[i].trails));
+      po.Set("groups", static_cast<uint64_t>(validations[i].groups));
     }
     pkgs.Push(std::move(po));
   }
   o.Set("packages", std::move(pkgs));
   o.Set("metrics", metrics.ToJson());
+  o.Set("colors", colors);
   json::Value diag = json::Value::MakeArray();
   for (auto const& d : report.diagnostics) diag.Push(std::string(vtr::ToString(d.severity)) + ":" + d.code);
   o.Set("diagnostics", std::move(diag));

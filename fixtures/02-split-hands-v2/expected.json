@@ -4,7 +4,7 @@
   "packages": [
     {
       "file": "VTR_Split_Hands_L.reesaber",
-      "presetSha256": "73fa6cdf9d77e3b3d2ae1c75b5fe0560d5e2ff6a1c2f258cdae0bdeeb608a6c8",
+      "presetSha256": "b0196bb7ef8c602044c6fc38335f36d6a6794fc3d18f3a8f8eab7379935bc000",
       "geometry": [
         {
           "name": "geometry/left-0.glb",
@@ -13,11 +13,12 @@
       ],
       "textures": [],
       "modules": 1,
-      "trails": 0
+      "trails": 0,
+      "groups": 0
     },
     {
       "file": "VTR_Split_Hands_R.reesaber",
-      "presetSha256": "1341160209c9717dc64ce88cb0e4dd521a7a1ae988f942c614f2bce26803094d",
+      "presetSha256": "b0b6ea6b12d8ab9b91205918bb9a69cdc0ea5725aafe1f5a218da98462b76ed2",
       "geometry": [
         {
           "name": "geometry/right-0.glb",
@@ -26,7 +27,8 @@
       ],
       "textures": [],
       "modules": 1,
-      "trails": 0
+      "trails": 0,
+      "groups": 0
     }
   ],
   "metrics": {
@@ -35,6 +37,10 @@
     "vertices": 48,
     "convertedShaderCount": 1,
     "sourceShaderCount": 1,
+    "materials": 2,
+    "textures": 0,
+    "animationTracks": 0,
+    "animationsConverted": 0,
     "fpsEstimate": {
       "costMs": 0.04,
       "budgetPercent": 0.4,
@@ -42,16 +48,38 @@
       "basis": "Estimate, not a measurement: Quest 2 at 90 Hz, ~1.2M triangles per frame, 0.02 ms per draw, 0.12 ms per trail, 9 ms baseline for the rest of the map."
     }
   },
+  "colors": {
+    "mapColorSchemes": [],
+    "materials": [
+      {
+        "hand": "left",
+        "material": "Red",
+        "followsSaberColor": true,
+        "fixedColor": null,
+        "materialColor": "#ff0000ff"
+      },
+      {
+        "hand": "right",
+        "material": "Blue",
+        "followsSaberColor": true,
+        "fixedColor": null,
+        "materialColor": "#0000ffff"
+      }
+    ],
+    "trail": "follows the saber colour"
+  },
   "diagnostics": [
     "warning:convert.two_presets"
   ],
   "properties": [
+    "material:assets/l.prefab/Red: shader:approximated",
+    "material:assets/l.prefab/Red: color:converted",
+    "material:assets/l.prefab/Red: lighting:approximated",
     "model:geometry:converted",
-    "model:materials:approximated",
-    "model:colors:skipped",
-    "model:geometry:converted",
-    "model:materials:approximated",
-    "model:colors:skipped"
+    "material:assets/r.prefab/Blue: shader:approximated",
+    "material:assets/r.prefab/Blue: color:converted",
+    "material:assets/r.prefab/Blue: lighting:approximated",
+    "model:geometry:converted"
   ],
   "index": {
     "eligible": true,

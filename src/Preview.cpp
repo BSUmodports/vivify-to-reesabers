@@ -110,10 +110,15 @@ void Show(UnityEngine::Transform* anchor, std::vector<vtr::PreviewModel> const& 
     filter->set_sharedMesh(BuildMesh(models[i].mesh));
     auto* renderer = child->AddComponent<UnityEngine::MeshRenderer*>();
     if (shader != nullptr) {
-      auto* material = UnityEngine::Material::New_ctor(shader);
-      material->set_color(UnityEngine::Color(0.85f, 0.88f, 0.95f, 1.0f));
+      // One material per module, coloured as it will look: the material's
+      // fixed colour, or the game's default saber colour when it follows it.
       auto mats = ArrayW<UnityEngine::Material*>(static_cast<il2cpp_array_size_t>(models[i].mesh.submeshes.size()));
-      for (size_t s = 0; s < mats.size(); s++) mats[s] = material;
+      for (size_t s = 0; s < mats.size(); s++) {
+        vtr::Color c = s < models[i].submeshColors.size() ? models[i].submeshColors[s] : vtr::Color{0.85f, 0.88f, 0.95f, 1};
+        auto* material = UnityEngine::Material::New_ctor(shader);
+        material->set_color(UnityEngine::Color(c.r, c.g, c.b, 1.0f));
+        mats[s] = material;
+      }
       renderer->set_sharedMaterials(mats);
     } else {
       Log.warn("Preview: no usable shader found; the model is not drawn");

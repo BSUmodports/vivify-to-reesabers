@@ -87,6 +87,10 @@ json::Value Metrics::ToJson() const {
   o.Set("vertices", opt(vertices));
   o.Set("convertedShaderCount", opt(convertedShaderCount));
   o.Set("sourceShaderCount", opt(sourceShaderCount));
+  o.Set("materials", opt(materials));
+  o.Set("textures", opt(textures));
+  o.Set("animationTracks", opt(animationTracks));
+  o.Set("animationsConverted", opt(animationsConverted));
   if (fps) {
     json::Value f = json::Value::MakeObject();
     f.Set("costMs", std::round(fps->costMs * 1000.0) / 1000.0);

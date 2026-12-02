@@ -32,6 +32,7 @@ void Config::Load() {
   if (auto const* t = v.Find("convertTrails"); t && t->IsBool()) convertTrails = t->AsBool();
   if (auto const* u = v.Find("checkForUpdates"); u && u->IsBool()) checkForUpdates = u->AsBool();
   if (auto const* t = v.Find("readTextures"); t && t->IsBool()) readTextures = t->AsBool();
+  if (auto const* a = v.Find("readAnimations"); a && a->IsBool()) readAnimations = a->AsBool();
   if (auto const* c = v.Find("useReadableCopy"); c && c->IsBool()) useReadableCopy = c->AsBool();
   if (auto const* p = v.Find("showPreview"); p && p->IsBool()) showPreview = p->AsBool();
 }
@@ -42,6 +43,7 @@ void Config::Save() const {
   v.Set("convertTrails", convertTrails);
   v.Set("checkForUpdates", checkForUpdates);
   v.Set("readTextures", readTextures);
+  v.Set("readAnimations", readAnimations);
   v.Set("useReadableCopy", useReadableCopy);
   v.Set("showPreview", showPreview);
   std::string error;

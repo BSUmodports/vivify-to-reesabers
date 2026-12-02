@@ -87,6 +87,20 @@ uint32_t AndroidCrc(json::Value const& info) {
   return crc != nullptr && crc->IsNumber() ? static_cast<uint32_t>(crc->AsNumber()) : 0;
 }
 
+// {r,g,b[,a]} object (v2 colours, 0..1) -> Color.
+std::optional<Color> ObjectColor(json::Value const* v) {
+  if (v == nullptr || !v->IsObject()) return std::nullopt;
+  auto r = MemberFloat(*v, "r"), g = MemberFloat(*v, "g"), b = MemberFloat(*v, "b");
+  if (!r || !g || !b) return std::nullopt;
+  return Color{*r, *g, *b, MemberFloat(*v, "a").value_or(1.0f)};
+}
+
+std::optional<Color> AnyColor(json::Value const* v) {
+  if (v == nullptr) return std::nullopt;
+  if (v->IsString()) return ParseHexColor(v->AsString());
+  return ObjectColor(v);
+}
+
 }  // namespace
 
 std::string ConvertedPrefix(std::string_view folderName) {
@@ -221,6 +235,17 @@ json::Value MapEntry::ToJson() const {
     sabersJson.Push(std::move(so));
   }
   o.Set("sabers", std::move(sabersJson));
+  json::Value schemes = json::Value::MakeArray();
+  for (auto const& c : colorSchemes) {
+    json::Value co = json::Value::MakeObject();
+    co.Set("difficultyFile", c.difficultyFile);
+    co.Set("difficulty", c.difficulty);
+    co.Set("left", c.left ? json::Value(ToHex(*c.left)) : json::Value());
+    co.Set("right", c.right ? json::Value(ToHex(*c.right)) : json::Value());
+    co.Set("source", c.source);
+    schemes.Push(std::move(co));
+  }
+  o.Set("colorSchemes", std::move(schemes));
   o.Set("eligible", eligible);
   o.Set("ineligibleReason", ineligibleReason);
   return o;
@@ -284,15 +309,42 @@ MapEntry IndexMapFolder(fs::path const& folder, Options const& options) {
   entry.bundles.androidCrc = AndroidCrc(*info);
   if (entry.bundles.androidCrc != 0) entry.isVivifyMap = true;
 
+  // Colour schemes declared in Info.dat (v2 "_colorSchemes[].colorScheme",
+  // v4 "colorSchemes[]" with hex strings), referenced by index per difficulty.
+  std::vector<std::pair<std::optional<Color>, std::optional<Color>>> infoSchemes;
+  if (auto const* schemes = Member(*info, "colorSchemes"); schemes != nullptr && schemes->IsArray()) {
+    for (auto const& sc : schemes->AsArray()) {
+      json::Value const* body = sc.Find("colorScheme");
+      if (body == nullptr) body = &sc;
+      infoSchemes.emplace_back(AnyColor(body->Find("saberAColor")), AnyColor(body->Find("saberBColor")));
+    }
+  }
+
   // Difficulty files, v2 sets or v4 flat list.
   std::vector<std::string> files;
   auto considerDifficulty = [&](json::Value const& d, char const* fileKey) {
     auto file = MemberString(d, fileKey);
     if (!file) return;
+    ColorScheme scheme;
+    scheme.difficultyFile = *file;
+    scheme.difficulty = MemberString(d, "difficulty").value_or("");
+    if (auto idx = MemberFloat(d, "beatmapColorSchemeIdx"); idx && *idx >= 0 && *idx < infoSchemes.size()) {
+      scheme.left = infoSchemes[static_cast<size_t>(*idx)].first;
+      scheme.right = infoSchemes[static_cast<size_t>(*idx)].second;
+      scheme.source = "Info.dat colour scheme " + std::to_string(static_cast<int>(*idx));
+    }
     if (json::Value const* custom = Member(d, "customData"); custom != nullptr && custom->IsObject()) {
       if (ContainsVivify(Member(*custom, "requirements")) || ContainsVivify(Member(*custom, "suggestions")))
         entry.isVivifyMap = true;
+      // Per-difficulty override (v2 "_colorLeft"/"_colorRight"; v4 "colorLeft"/"colorRight").
+      auto left = ObjectColor(Member(*custom, "colorLeft")), right = ObjectColor(Member(*custom, "colorRight"));
+      if (left || right) {
+        if (left) scheme.left = left;
+        if (right) scheme.right = right;
+        scheme.source = "difficulty colorLeft/colorRight";
+      }
     }
+    if (scheme.left || scheme.right) entry.colorSchemes.push_back(scheme);
     if (std::find(files.begin(), files.end(), *file) == files.end()) files.push_back(*file);
   };
   if (auto const* sets = Member(*info, "difficultyBeatmapSets"); sets != nullptr && sets->IsArray()) {

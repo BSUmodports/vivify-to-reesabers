@@ -9,7 +9,9 @@
 #include <string>
 #include <vector>
 
+#include "vtr/Animation.hpp"
 #include "vtr/Converter.hpp"
+#include "vtr/Materials.hpp"
 #include "vtr/Glb.hpp"
 #include "vtr/Hash.hpp"
 #include "vtr/Json.hpp"
@@ -786,6 +788,254 @@ TEST(PngEncoderAndDownscale) {
   CHECK(w == 2 && h == 2 && small.size() == 16);
   CHECK(static_cast<uint8_t>(small[0]) == 0 && static_cast<uint8_t>(small[8]) == 200);
   CHECK(!png::Downscale(4, 4, reinterpret_cast<uint8_t const*>(big.data()), 4, w, h, small));
+}
+
+// --------------------------------------------------------------------------- 0.1.0 colours
+TEST(MapColorSchemes) {
+  TempDir t;
+  fs::path map = t.path / "m";
+  WriteText(map / "Info.dat", R"({"_songName":"C","_customData":{"_assetBundle":{"_android2021":1}},
+    "_colorSchemes":[{"colorScheme":{"saberAColor":{"r":1,"g":0,"b":0,"a":1},"saberBColor":{"r":0,"g":0,"b":1,"a":1}}}],
+    "_difficultyBeatmapSets":[{"_difficultyBeatmaps":[
+      {"_difficulty":"Expert","_beatmapFilename":"E.dat","_beatmapColorSchemeIdx":0},
+      {"_difficulty":"ExpertPlus","_beatmapFilename":"EP.dat","_customData":{"_colorLeft":{"r":0,"g":1,"b":0}}}]}]})");
+  WriteText(map / "E.dat", "{}");
+  WriteText(map / "EP.dat", "{}");
+  index::Options o;
+  auto e = index::IndexMapFolder(map, o);
+  CHECK(e.colorSchemes.size() == 2);
+  CHECK(e.colorSchemes[0].left && ToHex(*e.colorSchemes[0].left) == "#ff0000ff");
+  CHECK(e.colorSchemes[0].source.find("Info.dat") == 0);
+  CHECK(e.colorSchemes[1].left && ToHex(*e.colorSchemes[1].left) == "#00ff00ff" && !e.colorSchemes[1].right);
+  // v4 hex schemes
+  fs::path v4 = t.path / "v4";
+  WriteText(v4 / "Info.dat", R"({"version":"4.0.0","song":{"title":"V"},"customData":{"assetBundle":{"android2021":1}},
+    "colorSchemes":[{"saberAColor":"FF8000FF","saberBColor":"#0080ff"}],
+    "difficultyBeatmaps":[{"difficulty":"Hard","beatmapDataFilename":"H.dat","beatmapColorSchemeIdx":0}]})");
+  WriteText(v4 / "H.dat", "{}");
+  auto e4 = index::IndexMapFolder(v4, o);
+  CHECK(e4.colorSchemes.size() == 1 && ToHex(*e4.colorSchemes[0].right) == "#0080ffff");
+  CHECK(ParseHexColor("zz") == std::nullopt);
+}
+
+// --------------------------------------------------------------------------- 0.1.0 materials
+TEST(MaterialMapping) {
+  MaterialInfo lit;
+  lit.name = "Metal";
+  lit.shader = "Standard";
+  lit.colors["_Color"] = Color{1, 1, 1, 1};
+  lit.floats = {{"_Metallic", 0.8f}, {"_Glossiness", 0.75f}, {"_Cull", 2}};
+  lit.textures.push_back({"_MainTex", "albedo", "png", false, 2, 2, 0.5f, 0});
+  lit.textures.push_back({"_BumpMap", "normal", "png", false});
+  lit.textures.push_back({"_EmissionMap", "glow", "png", false});
+  lit.textures.push_back({"_DetailMask", "detail", "png", false});
+  Report r;
+  auto m = materials::Map(lit, r, "Metal");
+  CHECK(m.category == materials::Category::Lit && m.followsSaberColor);
+  CHECK(std::fabs(m.metallic - 0.8f) < 1e-6 && std::fabs(m.roughness - 0.25f) < 1e-6);
+  CHECK(m.cullMode == 2 && m.opaque && m.depthWrite);
+  CHECK(m.main && m.main->name == "albedo" && m.normal && m.glow && !m.metallicMap);
+  CHECK(m.tiling[0] == 2 && m.tiling[2] == 0.5f);
+  bool detailSkipped = false;
+  for (auto const& p : r.properties) detailSkipped |= p.property == "Metal: texture _DetailMask" && p.status == PropertyStatus::Skipped;
+  CHECK(detailSkipped);
+
+  MaterialInfo glass;
+  glass.name = "Glass";
+  glass.shader = "Custom/Glass";
+  glass.renderQueue = 3000;
+  glass.colors["_TintColor"] = Color{0.2f, 0.4f, 1, 0.5f};
+  glass.floats = {{"_SrcBlend", 5}, {"_DstBlend", 10}, {"_ZWrite", 0}, {"_ScrollX", 0.25f}};
+  Report r2;
+  auto g = materials::Map(glass, r2, "Glass");
+  CHECK(g.category == materials::Category::Transparent && !g.followsSaberColor);
+  CHECK(ToHex(g.fixedColor) == "#3366ff80" && !g.opaque && !g.depthWrite && g.renderQueue == 3000);
+  CHECK(std::fabs(g.opacity - 0.5f) < 1e-6 && g.uvScroll[0] == 0.25f);
+  CHECK(materials::TrailBlending(glass) == 1);
+  MaterialInfo add;
+  add.floats = {{"_SrcBlend", 1}, {"_DstBlend", 1}};
+  CHECK(materials::TrailBlending(add) == 0);
+
+  json::Value module = reesabers::CustomModelModule("Glass", "x.glb");
+  reesabers::ApplyMaterial(module, g, {"t.png", "", "", ""});
+  auto const* cfg = module.Find("Config");
+  CHECK(cfg->Find("ForceColorOverride")->AsBool());
+  CHECK(cfg->Find("MaterialSettings")->Find("opaque")->AsBool() == false);
+  CHECK(cfg->Find("TexturesSettings")->GetString("mainTextureId") == std::string("t.png"));
+  CHECK(cfg->Find("TexturesSettings")->GetString("normalMapTextureId") == std::string("None"));
+  json::Value saber = reesabers::CustomModelModule("Metal", "y.glb");
+  reesabers::ApplyMaterial(saber, m, {});
+  CHECK(!saber.Find("Config")->Find("ForceColorOverride")->AsBool());
+  CHECK(saber.Find("Config")->Find("ColorOverride")->GetNumber("colorSource") == 1.0);
+}
+
+// --------------------------------------------------------------------------- 0.1.0 animation
+namespace {
+std::array<float, 4> AxisQuat(float ax, float ay, float az, float deg) {
+  float h = deg * 3.14159265f / 360.0f;
+  return {ax * std::sin(h), ay * std::sin(h), az * std::sin(h), std::cos(h)};
+}
+
+AnimationClipInfo SpinClip(int node, float degPerSec, float length = 2.0f) {
+  AnimationClipInfo c;
+  c.name = "spin";
+  c.length = length;
+  c.looping = true;
+  NodeTrack t;
+  t.node = node;
+  for (int i = 0; i <= 60; i++) {
+    float time = length * i / 60.0f;
+    c.times.push_back(time);
+    t.position.push_back({0, 0, 0.5f});
+    t.rotation.push_back(AxisQuat(0, 0, 1, degPerSec * time));
+    t.scale.push_back({1, 1, 1});
+  }
+  c.nodes.push_back(t);
+  return c;
+}
+
+HandSource AnimatedHand() {
+  HandSource h = Hand("assets/anim.prefab");
+  h.nodes = {{"", -1}, {"Ring", 0}, {"Blade", 0}};
+  h.parts[0].node = 1;  // the cube spins
+  MeshPart blade;
+  blade.name = "Blade";
+  blade.mesh = Quad();
+  blade.materialIndices = {0};
+  blade.node = 2;
+  h.parts.push_back(blade);
+  return h;
+}
+}  // namespace
+
+TEST(AnimationSpinFit) {
+  HandSource h = AnimatedHand();
+  h.clips.push_back(SpinClip(1, 90.0f));
+  Report r;
+  auto plan = animation::Analyze(h, r, "s");
+  CHECK(plan.spins.size() == 1 && plan.converted == 1 && plan.unsupported == 0);
+  CHECK(std::fabs(plan.spins[0].degreesPerSec.z - 90.0f) < 0.5f && std::fabs(plan.spins[0].degreesPerSec.x) < 0.01f);
+  CHECK(plan.spins[0].pivot.z == 0.5f);
+  CHECK(plan.SpinFor(h, 1) == &plan.spins[0] && plan.SpinFor(h, 2) == nullptr);
+
+  // Wobble (speed changes) and movement: unsupported, not faked.
+  HandSource w = AnimatedHand();
+  AnimationClipInfo wob = SpinClip(1, 90.0f);
+  for (size_t i = 0; i < wob.times.size(); i++)
+    wob.nodes[0].rotation[i] = AxisQuat(0, 0, 1, 30.0f * std::sin(wob.times[i] * 3.0f));
+  wob.nodes[0].position[5] = {0.1f, 0, 0.5f};
+  w.clips.push_back(wob);
+  Report r2;
+  auto p2 = animation::Analyze(w, r2, "s");
+  CHECK(p2.spins.empty() && p2.unsupported == 1);
+}
+
+TEST(AnimationLoopsAndScroll) {
+  HandSource h = AnimatedHand();
+  AnimationClipInfo c;
+  c.name = "pulse";
+  c.length = 1.0f;
+  c.looping = true;
+  NodeTrack t;
+  t.node = 2;
+  MaterialTrack col{2, "_Color", {}}, st{2, "_MainTex_ST", {}}, other{2, "_Cutoff", {}};
+  for (int i = 0; i <= 20; i++) {
+    float time = i / 20.0f;
+    c.times.push_back(time);
+    float sc = 1.0f + 0.5f * std::sin(time * 6.2831853f);
+    t.position.push_back({0, 0, 0});
+    t.rotation.push_back({0, 0, 0, 1});
+    t.scale.push_back({sc, sc, sc});
+    col.values.push_back({1, time, 0, 1});
+    st.values.push_back({1, 1, 0.5f * time, 0});
+    other.values.push_back({time, 0, 0, 0});
+  }
+  c.nodes.push_back(t);
+  c.materials = {col, st, other};
+  h.clips.push_back(c);
+  Report r;
+  auto plan = animation::Analyze(h, r, "s");
+  CHECK(plan.loops.size() == 2 && plan.scrolls.size() == 1 && plan.unsupported == 1);
+  CHECK(std::fabs(plan.scrolls[0].u - 0.5f) < 1e-4f && std::fabs(plan.scrolls[0].v) < 1e-6f);
+  CHECK(plan.loops[0].kind == animation::Loop::Kind::Scale && plan.loops[0].curve.size() >= 2);
+  CHECK(plan.loops[1].kind == animation::Loop::Kind::Color);
+
+  index::MapEntry map;
+  map.folderName = "f";
+  SaberSource s;
+  s.right = h;
+  auto res = Convert(map, s, {});
+  CHECK(res.status == ConversionStatus::PartialSuccess);  // _Cutoff could not be converted
+  auto const& mods = res.packages.at(0).preset.Find("Roots")->AsArray()[0].Find("Modules")->AsArray();
+  bool driver = false, scroll = false;
+  for (auto const& m : mods) {
+    auto const* ms = m.Find("Config")->Find("MaterialSettings");
+    if (ms && ms->Find("maskSettings")->Find("drivers")->AsArray()[0].GetNumber("valueType") == 9.0) driver = true;
+    auto const* ts = m.Find("Config")->Find("TexturesSettings");
+    if (ts && ts->Find("uvScroll")->GetNumber("x") == 0.5) scroll = true;
+  }
+  CHECK(driver && scroll);
+  CHECK(res.metrics.animationTracks == 4u && res.metrics.animationsConverted == 3u);
+}
+
+TEST(SpinGroupsInPackage) {
+  index::MapEntry map;
+  map.folderName = "f";
+  map.songName = "Spin";
+  SaberSource s;
+  s.right = AnimatedHand();
+  s.right->clips.push_back(SpinClip(1, -45.0f));
+  auto r = Convert(map, s, {});
+  CHECK(r.status == ConversionStatus::Success);
+  CHECK(r.validations.at(0).ok && r.validations[0].groups == 1 && r.validations[0].models == 2);
+  auto const& mods = r.packages[0].preset.Find("Roots")->AsArray()[0].Find("Modules")->AsArray();
+  json::Value const* group = nullptr;
+  for (auto const& m : mods)
+    if (m.GetString("ModuleId") == std::string("reezonate.empty")) group = &m;
+  CHECK(group != nullptr);
+  CHECK(std::fabs(group->Find("Config")->Find("RotationSpeed")->GetNumber("z").value() + 45.0) < 0.5);
+  CHECK(group->Find("Config")->Find("LocalTransform")->Find("Position")->GetNumber("z") == 0.5);
+  CHECK(group->Find("Children")->AsArray().size() == 1);
+  // Geometry inside the group is relative to the pivot: cube z 0..1 -> -0.5..0.5.
+  std::string modelId = group->Find("Children")->AsArray()[0].Find("Config")->Find("MeshSettings")->GetString("modelId").value();
+  std::string err;
+  auto files = zip::ReadStored(r.packages[0].bytes, err);
+  auto glbBytes = files->at("geometry/" + modelId);
+  auto jsonLen = static_cast<uint32_t>(static_cast<unsigned char>(glbBytes[12])) | (static_cast<unsigned char>(glbBytes[13]) << 8);
+  auto doc = json::Parse(glbBytes.substr(20, jsonLen));
+  auto const& acc = doc.value->Find("accessors")->AsArray()[0];
+  CHECK(std::fabs(acc.Find("min")->AsArray()[2].AsNumber() + 0.5) < 1e-6 && std::fabs(acc.Find("max")->AsArray()[2].AsNumber() - 0.5) < 1e-6);
+  // Validator: a broken group is rejected.
+  auto bad = reesabers::NewPackage("P", "P", "d");
+  json::Value grp = reesabers::GroupModule("g", {}, {0, 10, 0}, {reesabers::CustomModelModule("m", "missing.glb")});
+  reesabers::AddModule(bad, grp);
+  bad.Finish();
+  CHECK(reesabers::Validate(bad.bytes).error.find("missing") != std::string::npos);
+  // Colours recorded for export.
+  CHECK(r.colors.Find("materials")->AsArray().size() == 1);
+  CHECK(r.preview.at(0).submeshColors.size() == r.preview[0].mesh.submeshes.size());
+}
+
+TEST(SaberSource010RoundTrip) {
+  SaberSource s;
+  s.mapFolderName = "f";
+  s.right = AnimatedHand();
+  s.right->clips.push_back(SpinClip(1, 30.0f));
+  s.right->materials[0].floats["_Metallic"] = 0.5f;
+  s.right->materials[0].vectors["_ScrollSpeed"] = {0.1f, 0.2f, 0, 0};
+  s.right->materials[0].textures.push_back({"_BumpMap", "n", "pngbytes", true, 2, 3, 4, 5});
+  s.right->materials[0].keywords = {"_EMISSION"};
+  std::string err;
+  auto back = SaberSource::FromJson(s.ToJson(), err);
+  CHECK(back.has_value());
+  CHECK(back->right->nodes.size() == 3 && back->right->parts[1].node == 2);
+  CHECK(back->right->clips.size() == 1 && back->right->clips[0].nodes[0].rotation.size() == 61);
+  CHECK(back->right->materials[0].Float("_Metallic") == 0.5f);
+  CHECK(back->right->materials[0].Texture("_BumpMap")->png == "pngbytes");
+  CHECK(back->right->materials[0].Texture("_BumpMap")->offsetY == 5);
+  index::MapEntry map;
+  map.folderName = "f";
+  CHECK(json::Write(Convert(map, s, {}).ToParityJson()) == json::Write(Convert(map, *back, {}).ToParityJson()));
 }
 
 int main() {

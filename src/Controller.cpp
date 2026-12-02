@@ -94,7 +94,10 @@ void Controller::RecoverFromPreviousCrash() {
   auto& config = Config::Get();
   std::string turnedOff;
   auto starts = [&](char const* p) { return step->rfind(p, 0) == 0; };
-  if (starts("texture") && config.readTextures) {
+  if ((starts("sample animations") || starts("sample clip")) && config.readAnimations) {
+    config.readAnimations = false;
+    turnedOff = "Read animations";
+  } else if (starts("texture") && config.readTextures) {
     config.readTextures = false;
     turnedOff = "Read textures";
   } else if (starts("preview") && config.showPreview) {

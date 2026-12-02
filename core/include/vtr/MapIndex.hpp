@@ -23,6 +23,7 @@
 #include <string>
 #include <vector>
 
+#include "vtr/Color.hpp"
 #include "vtr/Diagnostics.hpp"
 #include "vtr/Json.hpp"
 
@@ -62,6 +63,15 @@ struct BundleInfo {
   std::optional<std::filesystem::path> QuestBundle() const { return android ? android : converted; }
 };
 
+// Saber colours a difficulty asks for (0.1.0), kept so later export modes can
+// use the map's own colours. `source` says where they came from.
+struct ColorScheme {
+  std::string difficultyFile;
+  std::string difficulty;  // "ExpertPlus", ...
+  std::optional<Color> left, right;
+  std::string source;  // "difficulty _colorLeft/_colorRight" or "Info.dat colour scheme N"
+};
+
 struct MapEntry {
   std::filesystem::path folder;
   std::string folderName;
@@ -69,6 +79,7 @@ struct MapEntry {
   bool isVivifyMap = false;
   BundleInfo bundles;
   std::vector<SaberAssignment> sabers;  // in beat order, all difficulties
+  std::vector<ColorScheme> colorSchemes;
   bool eligible = false;
   std::string ineligibleReason;
   Report report;
