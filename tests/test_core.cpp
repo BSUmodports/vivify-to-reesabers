@@ -22,6 +22,7 @@
 #include "vtr/Png.hpp"
 #include "vtr/UnityBundle.hpp"
 #include "vtr/ReeSabers.hpp"
+#include "vtr/Render.hpp"
 #include "vtr/Version.hpp"
 #include "vtr/Zip.hpp"
 
@@ -1163,6 +1164,58 @@ TEST(TrailTextureChecks) {
   CHECK(pkg2.textures.empty());
   // Real exports carry four driver slots on a trail.
   CHECK(conv.module.Find("Config")->Find("MaterialSettings")->Find("maskSettings")->Find("drivers")->AsArray().size() == 4);
+}
+
+TEST(IncrementalIndexAndCache) {
+  TempDir t;
+  fs::path root = t.path / "levels";
+  auto addMap = [&](std::string const& name, bool saber) {
+    fs::path m = root / name;
+    std::string info = kInfoV2;
+    info.insert(info.find('{') + 1, R"("_coverImageFilename":"cover.jpg",)");
+    WriteText(m / "Info.dat", info);
+    WriteText(m / "ExpertPlus.dat", saber ? kDiffV3 : std::string("{}"));
+    WriteText(m / "bundleAndroid2021.vivify", "UnityFS");
+  };
+  addMap("a", true);
+  addMap("b", false);
+  WriteText(root / "plain" / "Info.dat", R"({"_songName":"Plain"})");
+  index::Options o;
+  o.roots = {root};
+  auto first = index::IndexAll(o);
+  CHECK(first.indexed == 3 && first.reused == 0 && first.maps.size() == 2);
+  CHECK(first.maps[0].coverFile == "cover.jpg");
+  CHECK(first.maps[0].HasCustomSaber() != first.maps[1].HasCustomSaber());
+  // Nothing changed: nothing is read again, results are identical.
+  auto cacheText = json::Write(first.cache);
+  auto cache = json::Parse(cacheText).value;
+  o.cache = &*cache;
+  auto second = index::IndexAll(o);
+  CHECK(second.indexed == 0 && second.reused == 3 && second.maps.size() == 2);
+  for (size_t i = 0; i < 2; i++)
+    CHECK(json::Write(second.maps[i].ToCacheJson()) == json::Write(first.maps[i].ToCacheJson()));
+  // A new map: only that folder is read.
+  addMap("c", true);
+  auto third = index::IndexAll(o);
+  CHECK(third.indexed == 1 && third.reused == 3 && third.maps.size() == 3);
+}
+
+TEST(PreviewRenderer) {
+  index::MapEntry map;
+  map.folderName = "f";
+  SaberSource s;
+  s.right = Hand("assets/r.prefab");
+  auto r = Convert(map, s, {});
+  render::View v;
+  v.size = 64;
+  auto img = render::Draw(r.preview, v);
+  CHECK(img.size() == 64u * 64u * 4u);
+  size_t opaque = 0;
+  for (size_t i = 3; i < img.size(); i += 4) opaque += img[i] == 255;
+  CHECK(opaque > 50 && opaque < 64u * 64u);  // something drawn, background left clear
+  v.yawDegrees = 90;
+  CHECK(render::Draw(r.preview, v).size() == img.size());
+  CHECK(render::Draw({}, v).size() == img.size());  // nothing to draw: empty image, no crash
 }
 
 int main() {

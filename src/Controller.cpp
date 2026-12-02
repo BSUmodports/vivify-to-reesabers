@@ -185,7 +185,11 @@ std::vector<vtr::Diagnostic> Controller::Problems() const {
   return out;
 }
 
-void Controller::StartIndex() {
+void Controller::AutoIndex() {
+  if (CanIndex()) StartIndex(false);
+}
+
+void Controller::StartIndex(bool full) {
   if (!CanIndex()) return;
   vtr::index::Options options;
   for (auto const& root : SongCore::API::Loading::GetRootCustomLevelPaths()) options.roots.push_back(root);
@@ -193,31 +197,55 @@ void Controller::StartIndex() {
   options.convertedRoot = fs::path(kVivifyConvertedDir);
   cancel_ = false;
   options.cancel = &cancel_;
-  status = "Indexing installed maps...";
-  SetProgress(Phase::Indexing, 0.0f, "Indexing maps");
-  std::thread([this, options]() mutable {
+  std::string keepSelected;
+  if (index && selected >= 0 && selected < static_cast<int>(index->maps.size()))
+    keepSelected = index->maps[selected].folder.string();
+  status = "Looking for new maps...";
+  SetProgress(Phase::Indexing, 0.0f, "Checking for new maps");
+  std::thread([this, options, full, keepSelected]() mutable {
+    fs::path const cachePath = fs::path(kDataDir) / "index-cache.json";
+    std::optional<vtr::json::Value> cache;
+    if (!full) {
+      std::string error;
+      if (auto text = vtr::paths::ReadFileBounded(cachePath, 64ull * 1024 * 1024, error)) {
+        auto parsed = vtr::json::Parse(*text);
+        if (parsed.value && parsed.value->GetString("format") == std::string("vtr-index-cache/1")) cache = std::move(parsed.value);
+      }
+    }
+    if (cache) options.cache = &*cache;
     options.progress = [this](size_t done, size_t total) {
-      // Throttle UI updates to every 16 folders.
-      if (done % 16 != 0 && done != total) return;
+      if (done % 32 != 0 && done != total) return;
       float f = total ? static_cast<float>(done) / static_cast<float>(total) : 1.0f;
       OnMain([this, f, done, total]() {
-        SetProgress(Phase::Indexing, f, "Indexing maps " + std::to_string(done) + "/" + std::to_string(total));
+        SetProgress(Phase::Indexing, f, "Checking maps " + std::to_string(done) + "/" + std::to_string(total));
       });
     };
     vtr::index::IndexResult r;
     try {
       r = vtr::index::IndexAll(options);
+      std::string error;
+      if (!r.cancelled && !vtr::paths::WriteFileAtomic(cachePath, vtr::json::Write(r.cache, false), error))
+        Log.warn("index cache not saved: {}", error);
     } catch (std::exception const& e) {
       r.report.Error("index.exception", "index", std::string("Indexing failed: ") + e.what());
     }
-    OnMain([this, r = std::move(r)]() mutable {
-      size_t eligible = r.EligibleCount(), vivify = r.maps.size();
+    // Only maps that assign a custom saber model or trail are listed.
+    size_t vivify = r.maps.size();
+    std::erase_if(r.maps, [](vtr::index::MapEntry const& m) { return !m.HasCustomSaber(); });
+    Log.info("Index: {} folders, {} read, {} unchanged; {} Vivify maps, {} with custom sabers", r.scannedFolders,
+             r.indexed, r.reused, vivify, r.maps.size());
+    OnMain([this, r = std::move(r), vivify, keepSelected]() mutable {
+      size_t sabers = r.maps.size(), fresh = r.indexed;
       index = std::move(r);
+      indexGeneration++;
       selected = -1;
+      for (size_t i = 0; i < index->maps.size(); i++)
+        if (!keepSelected.empty() && index->maps[i].folder.string() == keepSelected) selected = static_cast<int>(i);
       if (vivify == 0) status = "No Vivify maps found in your custom levels.";
-      else if (eligible == 0) status = std::to_string(vivify) + " Vivify maps, none with a convertible custom saber.";
-      else status = std::to_string(eligible) + " of " + std::to_string(vivify) + " Vivify maps have custom sabers.";
-      SetProgress(Phase::Idle, 1.0f, "Index complete");
+      else if (sabers == 0) status = std::to_string(vivify) + " Vivify maps, none with a custom saber.";
+      else status = std::to_string(sabers) + " maps with custom sabers" +
+                    (fresh > 0 ? " (" + std::to_string(fresh) + " new or changed folders read)." : ".");
+      SetProgress(Phase::Idle, 1.0f, "Up to date");
     });
   }).detach();
 }

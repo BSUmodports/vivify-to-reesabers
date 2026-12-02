@@ -9,6 +9,7 @@
 namespace VTR {
 
 namespace {
+constexpr char const* kRecoveryReset = "0.1.0-cpu-preview";
 std::filesystem::path ConfigPath() { return std::filesystem::path(kDataDir) / "config.json"; }
 }  // namespace
 
@@ -36,6 +37,13 @@ void Config::Load() {
   if (auto const* a = v.Find("readAnimations"); a && a->IsBool()) readAnimations = a->AsBool();
   if (auto const* c = v.Find("useReadableCopy"); c && c->IsBool()) useReadableCopy = c->AsBool();
   if (auto const* p = v.Find("showPreview"); p && p->IsBool()) showPreview = p->AsBool();
+  // Crash recovery may have switched steps off while the in-world 3D preview
+  // (the likely cause, now replaced) was crashing conversions. Turn them back
+  // on once for this build; recovery still works if something else crashes.
+  if (v.GetString("recoveryReset").value_or("") != kRecoveryReset) {
+    readTextures = useReadableCopy = readAnimations = showPreview = trailTextures = true;
+    Save();
+  }
 }
 
 void Config::Save() const {
@@ -48,6 +56,7 @@ void Config::Save() const {
   v.Set("readAnimations", readAnimations);
   v.Set("useReadableCopy", useReadableCopy);
   v.Set("showPreview", showPreview);
+  v.Set("recoveryReset", kRecoveryReset);
   std::string error;
   if (!vtr::paths::WriteFileAtomic(ConfigPath(), vtr::json::Write(v), error)) Log.warn("config not saved: {}", error);
 }

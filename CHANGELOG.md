@@ -18,6 +18,13 @@
 * Fixed: Config settings spilling past the edges of the left panel, and the Output panel stretching to fit long text and hiding the "Try On" button. Text now wraps inside fixed-width panels, long messages are cut off with "...", and Try On sits right under the preview
 * Fixed (needs re-testing): converted trails not showing. Trail textures that are transparent or black (made for the map's own shader) are no longer used as-is: alpha is taken from brightness, or the texture is left out so the trail still shows in your saber colour. New "Trail texture" switch in Config to turn trail textures off
 
+### 0.1.0 fixes, round 3
+
+* Fixed (needs re-testing): the crash right at the end of converting a saber with a model ("100%"). The 3D preview used to build a model in the game world when a conversion finished, which was the one thing every crashing conversion had in common (trail-only maps never built it and never crashed). The preview is now drawn by VTR itself into a picture, so nothing is created in the game world any more
+* Fixed: switches that crash recovery had turned off (textures, meshes, animations, preview, trail texture) are turned back on once with this update, so trails use the map's texture again
+* Added: VTR finds maps by itself when you open the menu, and only reads maps that are new or changed since last time (the "Index" button is now "Rescan", which reads everything again)
+* Added: the list only shows maps that have custom sabers, each with its cover on the left
+
 ## Unreleased (0.0.2 fixes) (Authored by Blazer)
 
 * Fixed: every map converted as trail only. Map meshes are now read from a temporary readable copy of the bundle

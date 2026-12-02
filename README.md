@@ -10,8 +10,8 @@ A Beat Saber Quest mod that finds installed [Vivify-Quest](https://github.com/tr
 
 Open **VTR** from the main menu's mod buttons.
 
-1. **Index** scans your custom levels for Vivify maps and marks those with a custom saber as eligible. Any bundle works: a Quest bundle, one made by the Vivify Quest converter, Vivify's on-device conversion, or the original PC bundle (VTR makes its own private Quest-loadable copy).
-2. Pick a map and press **Convert**. The right panel shows the converted model turning slowly, with shader count, triangle (or polygon) count and an estimated FPS impact.
+1. When the menu opens, VTR lists your Vivify maps with custom sabers by itself, with their covers. Only new or changed maps are read; **Rescan** reads everything again. Any bundle works: a Quest bundle, one made by the Vivify Quest converter, Vivify's on-device conversion, or the original PC bundle (VTR makes its own private Quest-loadable copy).
+2. Pick a map and press **Convert**. The right panel shows a picture of the converted model turning slowly, with shader count, triangle (or polygon) count and an estimated FPS impact.
 3. **Try On** installs the preset into ReeSabers' preset folder. Select it in ReeSabers. VTR never changes your active preset and never overwrites a preset it did not create.
 
 Your maps and Vivify's files are only read, never changed. Errors and warnings appear on the left.

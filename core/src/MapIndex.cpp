@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cctype>
 #include <fstream>
+#include <map>
 #include <set>
 
 #include "vtr/Paths.hpp"
@@ -372,6 +373,9 @@ MapEntry IndexMapFolder(fs::path const& folder, Options const& options) {
     if (entry.songName.empty()) entry.songName = song->GetString("title").value_or("");
     if (entry.songAuthor.empty()) entry.songAuthor = song->GetString("author").value_or("");
   }
+  for (char const* key : {"coverImageFilename", "_coverImageFilename"})
+    if (auto cover = info->GetString(key); cover && entry.coverFile.empty())
+      if (auto norm = paths::NormalizeRelative(*cover); norm) entry.coverFile = *norm;
   entry.bundles.androidCrc = AndroidCrc(*info);
   if (entry.bundles.androidCrc != 0) entry.isVivifyMap = true;
 
@@ -475,6 +479,164 @@ size_t IndexResult::EligibleCount() const {
   return static_cast<size_t>(std::count_if(maps.begin(), maps.end(), [](auto const& m) { return m.eligible; }));
 }
 
+bool MapEntry::HasCustomSaber() const {
+  return std::any_of(sabers.begin(), sabers.end(), [](auto const& s) { return !s.asset.empty() || s.trail.has_value(); });
+}
+
+namespace {
+json::Value PathJson(std::optional<fs::path> const& p) { return p ? json::Value(p->string()) : json::Value(); }
+std::optional<fs::path> PathFrom(json::Value const* v) {
+  if (v == nullptr || !v->IsString()) return std::nullopt;
+  return fs::path(v->AsString());
+}
+json::Value Vec3J(std::optional<Vec3> const& v) {
+  return v ? json::Value(json::Array{v->x, v->y, v->z}) : json::Value();
+}
+std::optional<Vec3> Vec3F(json::Value const* v) {
+  if (v == nullptr || !v->IsArray() || v->AsArray().size() != 3) return std::nullopt;
+  auto const& a = v->AsArray();
+  return Vec3{static_cast<float>(a[0].AsNumber()), static_cast<float>(a[1].AsNumber()), static_cast<float>(a[2].AsNumber())};
+}
+}  // namespace
+
+json::Value MapEntry::ToCacheJson() const {
+  json::Value o = json::Value::MakeObject();
+  o.Set("folder", folder.string());
+  o.Set("folderName", folderName);
+  o.Set("songName", songName);
+  o.Set("songAuthor", songAuthor);
+  o.Set("mapper", mapper);
+  o.Set("isVivifyMap", isVivifyMap);
+  o.Set("coverFile", coverFile);
+  o.Set("eligible", eligible);
+  o.Set("ineligibleReason", ineligibleReason);
+  json::Value b = json::Value::MakeObject();
+  b.Set("android", PathJson(bundles.android));
+  b.Set("converted", PathJson(bundles.converted));
+  json::Value win = json::Value::MakeArray(), un = json::Value::MakeArray();
+  for (auto const& w : bundles.windows) win.Push(w.string());
+  for (auto const& u : bundles.unnamed) un.Push(u.string());
+  b.Set("windows", std::move(win));
+  b.Set("unnamed", std::move(un));
+  b.Set("androidCrc", bundles.androidCrc);
+  o.Set("bundles", std::move(b));
+  json::Value ss = json::Value::MakeArray();
+  for (auto const& s : sabers) {
+    json::Value so = json::Value::MakeObject();
+    so.Set("hand", s.hand == Hand::Left ? 0 : 1);
+    so.Set("asset", s.asset);
+    so.Set("additive", s.additive);
+    so.Set("beat", s.beat);
+    so.Set("difficultyFile", s.difficultyFile);
+    if (s.trail) {
+      json::Value t = json::Value::MakeObject();
+      t.Set("asset", s.trail->asset);
+      t.Set("topPos", Vec3J(s.trail->topPos));
+      t.Set("bottomPos", Vec3J(s.trail->bottomPos));
+      t.Set("duration", s.trail->duration ? json::Value(*s.trail->duration) : json::Value());
+      t.Set("samplingFrequency", s.trail->samplingFrequency ? json::Value(*s.trail->samplingFrequency) : json::Value());
+      t.Set("granularity", s.trail->granularity ? json::Value(*s.trail->granularity) : json::Value());
+      so.Set("trail", std::move(t));
+    }
+    ss.Push(std::move(so));
+  }
+  o.Set("sabers", std::move(ss));
+  json::Value cs = json::Value::MakeArray();
+  for (auto const& c : colorSchemes) {
+    json::Value co = json::Value::MakeObject();
+    co.Set("difficultyFile", c.difficultyFile);
+    co.Set("difficulty", c.difficulty);
+    co.Set("left", c.left ? json::Value(ToHex(*c.left)) : json::Value());
+    co.Set("right", c.right ? json::Value(ToHex(*c.right)) : json::Value());
+    co.Set("source", c.source);
+    cs.Push(std::move(co));
+  }
+  o.Set("colorSchemes", std::move(cs));
+  o.Set("report", report.ToJson());
+  return o;
+}
+
+std::optional<MapEntry> MapEntry::FromCacheJson(json::Value const& v) {
+  if (!v.IsObject() || !v.GetString("folder")) return std::nullopt;
+  MapEntry e;
+  e.folder = *v.GetString("folder");
+  e.folderName = v.GetString("folderName").value_or("");
+  e.songName = v.GetString("songName").value_or("");
+  e.songAuthor = v.GetString("songAuthor").value_or("");
+  e.mapper = v.GetString("mapper").value_or("");
+  if (auto const* x = v.Find("isVivifyMap")) e.isVivifyMap = x->AsBool();
+  e.coverFile = v.GetString("coverFile").value_or("");
+  if (auto const* x = v.Find("eligible")) e.eligible = x->AsBool();
+  e.ineligibleReason = v.GetString("ineligibleReason").value_or("");
+  if (auto const* b = v.Find("bundles")) {
+    e.bundles.android = PathFrom(b->Find("android"));
+    e.bundles.converted = PathFrom(b->Find("converted"));
+    if (auto const* w = b->Find("windows"))
+      for (auto const& x : w->AsArray()) e.bundles.windows.emplace_back(x.AsString());
+    if (auto const* u = b->Find("unnamed"))
+      for (auto const& x : u->AsArray()) e.bundles.unnamed.emplace_back(x.AsString());
+    e.bundles.androidCrc = static_cast<uint32_t>(b->GetNumber("androidCrc").value_or(0));
+  }
+  if (auto const* ss = v.Find("sabers"))
+    for (auto const& so : ss->AsArray()) {
+      SaberAssignment a;
+      a.hand = so.GetNumber("hand").value_or(1) == 0 ? Hand::Left : Hand::Right;
+      a.asset = so.GetString("asset").value_or("");
+      if (auto const* x = so.Find("additive")) a.additive = x->AsBool();
+      a.beat = so.GetNumber("beat").value_or(0);
+      a.difficultyFile = so.GetString("difficultyFile").value_or("");
+      if (auto const* t = so.Find("trail"); t != nullptr && t->IsObject()) {
+        TrailAssignment ta;
+        ta.asset = t->GetString("asset").value_or("");
+        ta.topPos = Vec3F(t->Find("topPos"));
+        ta.bottomPos = Vec3F(t->Find("bottomPos"));
+        if (auto d = t->GetNumber("duration")) ta.duration = static_cast<float>(*d);
+        if (auto d = t->GetNumber("samplingFrequency")) ta.samplingFrequency = static_cast<int>(*d);
+        if (auto d = t->GetNumber("granularity")) ta.granularity = static_cast<int>(*d);
+        a.trail = std::move(ta);
+      }
+      e.sabers.push_back(std::move(a));
+    }
+  if (auto const* cs = v.Find("colorSchemes"))
+    for (auto const& co : cs->AsArray()) {
+      ColorScheme c;
+      c.difficultyFile = co.GetString("difficultyFile").value_or("");
+      c.difficulty = co.GetString("difficulty").value_or("");
+      if (auto l = co.GetString("left")) c.left = ParseHexColor(*l);
+      if (auto r = co.GetString("right")) c.right = ParseHexColor(*r);
+      c.source = co.GetString("source").value_or("");
+      e.colorSchemes.push_back(std::move(c));
+    }
+  if (auto const* r = v.Find("report"); r != nullptr) {
+    if (auto const* ds = r->Find("diagnostics"))
+      for (auto const& d : ds->AsArray()) {
+        std::string sev = d.GetString("severity").value_or("info");
+        e.report.Add(sev == "error" ? Severity::Error : sev == "warning" ? Severity::Warning : Severity::Info,
+                     d.GetString("code").value_or(""), d.GetString("subject").value_or(""),
+                     d.GetString("message").value_or(""));
+      }
+  }
+  return e;
+}
+
+namespace {
+int64_t MTime(fs::path const& p) {
+  std::error_code ec;
+  auto t = fs::last_write_time(p, ec);
+  return ec ? -1 : static_cast<int64_t>(t.time_since_epoch().count());
+}
+
+// Changes when files are added to/removed from the folder, Info.dat is edited,
+// or Vivify writes a new conversion for the map.
+std::string FolderStamp(fs::path const& folder, Options const& options) {
+  std::string s = std::to_string(MTime(folder)) + "|" + std::to_string(MTime(folder / "Info.dat")) + "|" +
+                  std::to_string(MTime(folder / "info.dat"));
+  if (options.convertedRoot)
+    s += "|" + std::to_string(MTime(*options.convertedRoot / ConvertedPrefix(folder.filename().string())));
+  return s;
+}
+}  // namespace
+
 IndexResult IndexAll(Options const& options) {
   IndexResult result;
   std::vector<fs::path> folders;
@@ -493,17 +655,46 @@ IndexResult IndexAll(Options const& options) {
     }
   }
   std::sort(folders.begin(), folders.end());
+
+  // Previous results by folder path.
+  std::map<std::string, json::Value const*> previous;
+  if (options.cache != nullptr)
+    if (auto const* list = options.cache->Find("folders"))
+      for (auto const& f : list->AsArray())
+        if (auto p = f.GetString("path")) previous[*p] = &f;
+
+  json::Value cacheFolders = json::Value::MakeArray();
   size_t done = 0;
   for (auto const& folder : folders) {
     if (options.cancel != nullptr && options.cancel->load()) {
       result.cancelled = true;
       break;
     }
-    MapEntry entry = IndexMapFolder(folder, options);
+    std::string const stamp = FolderStamp(folder, options);
+    json::Value record = json::Value::MakeObject();
+    record.Set("path", folder.string());
+    record.Set("stamp", stamp);
+    std::optional<MapEntry> entry;
+    auto it = previous.find(folder.string());
+    if (it != previous.end() && it->second->GetString("stamp") == stamp) {
+      result.reused++;
+      if (auto const* e = it->second->Find("entry"); e != nullptr && e->IsObject()) entry = MapEntry::FromCacheJson(*e);
+      else entry = MapEntry{};  // known non-Vivify folder
+    } else {
+      result.indexed++;
+      entry = IndexMapFolder(folder, options);
+    }
     result.scannedFolders++;
-    if (entry.isVivifyMap) result.maps.push_back(std::move(entry));
+    if (entry && entry->isVivifyMap) {
+      record.Set("entry", entry->ToCacheJson());
+      result.maps.push_back(std::move(*entry));
+    }
+    cacheFolders.Push(std::move(record));
     if (options.progress) options.progress(++done, folders.size());
   }
+  result.cache = json::Value::MakeObject();
+  result.cache.Set("format", "vtr-index-cache/1");
+  result.cache.Set("folders", std::move(cacheFolders));
   std::stable_sort(result.maps.begin(), result.maps.end(), [](MapEntry const& a, MapEntry const& b) {
     if (a.eligible != b.eligible) return a.eligible;
     return Lower(a.DisplayName()) < Lower(b.DisplayName());

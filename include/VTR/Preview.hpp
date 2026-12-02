@@ -1,25 +1,19 @@
 #pragma once
-// Output preview: renders the converted geometry (not the source prefab) in
-// front of the right-hand panel and spins it slowly. Touches no gameplay or
-// saber state.
+// Output preview (0.1.0, rebuilt): the converted saber is drawn on the CPU by
+// vtr::render into an image shown in a normal UI image on the right panel,
+// turning slowly. Nothing is created in the game world: no GameObjects,
+// meshes, materials or custom components (the earlier in-world preview was
+// the one step every crashing model conversion had in common).
 
 #include <vector>
 
-#include "UnityEngine/MonoBehaviour.hpp"
-#include "UnityEngine/Transform.hpp"
-#include "custom-types/shared/macros.hpp"
+#include "HMUI/ImageView.hpp"
 #include "vtr/Converter.hpp"
-
-DECLARE_CLASS_CODEGEN(VTR, PreviewSpinner, UnityEngine::MonoBehaviour) {
-  DECLARE_INSTANCE_FIELD(float, degreesPerSecond);
-  DECLARE_INSTANCE_METHOD(void, Update);
-  DECLARE_DEFAULT_CTOR();
-};
 
 namespace VTR::Preview {
 
-// Replaces the preview under `anchor` with the given converted models.
-void Show(UnityEngine::Transform* anchor, std::vector<vtr::PreviewModel> const& models);
+void Attach(HMUI::ImageView* image);  // the UI image to draw into
+void Show(std::vector<vtr::PreviewModel> const& models);
 void Clear();
 void SetVisible(bool visible);
 
