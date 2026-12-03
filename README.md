@@ -71,9 +71,9 @@ build-host/vtr-parity run fixtures            # compare with expected (and quest
   </details>
     
   <details>
-    <summary>whatever CI is</summary>
+    <summary>whatever CLI is</summary>
   
-  ## CI
+  ## CLI
 
 - **Nightly build** (`.github/workflows/nightly.yml`): runs every night at 03:23 UTC, or from Actions → Nightly build → Run workflow. Uploads the nightly QMOD, unstripped symbols, build log and metadata as artifacts kept 14 days. It never tags or releases.
 - **Release** (`.github/workflows/release.yml`): start from Actions → Release → Run workflow. Reads the version from `qpm.json` (must match `mod.json` and `qpm_defines.cmake`), fails if tag `v<version>` exists, tests, builds, then tags the built commit and publishes a GitHub Release with the QMOD, debug symbols and checksums, and verifies them. To release again, bump the version.
