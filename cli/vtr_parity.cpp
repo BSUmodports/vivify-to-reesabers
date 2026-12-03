@@ -185,7 +185,7 @@ int Extract(std::string const& folder, std::string const& out) {
   }
   vtr::BundleExtractOptions eo;
   eo.step = [](std::string const& s) { std::cerr << "step: " << s << "\n"; };
-  auto source = vtr::ExtractFromBundle(map, best->path, vtr::index::ToString(best->origin), "", eo);
+  auto source = vtr::ExtractFromBundles(map, map.bundles.Candidates(), "", eo);
   vtr::ConvertOptions co;
   co.vtrVersion = "cli";
   auto r = vtr::Convert(map, source, co);
@@ -225,7 +225,7 @@ int Extract(std::string const& folder, std::string const& out) {
   std::cout << "status " << vtr::ToString(r.status) << " packages " << r.packages.size() << "\n";
   int rc = r.packages.empty() ? 1 : 0;
   if (map.HasCustomNotes()) {
-    auto notes = vtr::ExtractNotesFromBundle(map, best->path, vtr::index::ToString(best->origin), "", eo);
+    auto notes = vtr::ExtractNotesFromBundles(map, map.bundles.Candidates(), "", eo);
     auto n = vtr::ConvertNotes(map, notes, co);
     for (auto const& p : n.packages) vtr::paths::WriteFileAtomic(std::filesystem::path(out) / p.fileName, p.bytes, error);
     for (auto const& part : notes.parts)

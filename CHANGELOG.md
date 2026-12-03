@@ -4,6 +4,12 @@
 
 ---
 
+## v0.2.3 - unreleased
+
+* Fixed (needs re-testing): Get Your Wish converting only its trails on Quest. VTR could pick one of the extra builds Vivify-Quest keeps next to its conversion of a map (\_blit, \_donor), which are not the map's full bundle; it now only takes the conversion itself
+* Added: when the bundle VTR reads lacks the map's saber or note prefabs, VTR tries the map's other bundles (the PC bundle always has them) and says which one it used
+* Changed: maps are indexed again once after updating, so the corrected bundle choice applies
+
 ## v0.2.2 - unreleased
 
 * Added: texture mirror switches in Config: "Mirror trail X" / "Mirror trail Y" (trail textures, after the trail texture turn) and "Mirror model X" / "Mirror model Y" (saber and note model textures). X mirrors left-right, Y top-bottom. Convert again after changing them

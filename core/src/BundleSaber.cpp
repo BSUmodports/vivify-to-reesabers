@@ -1507,4 +1507,85 @@ NotesSource ExtractNotesFromBundle(index::MapEntry const& map, std::filesystem::
   return source;
 }
 
+namespace {
+// How complete a read is: prefabs missing (lower is better), then model parts.
+std::pair<int, size_t> SaberScore(index::MapEntry const& map, SaberSource const& s) {
+  int missing = 0;
+  size_t parts = 0;
+  for (auto hand : {index::Hand::Left, index::Hand::Right}) {
+    auto a = map.PrimaryFor(hand);
+    auto const& h = hand == index::Hand::Left ? s.left : s.right;
+    if (a && !a->asset.empty() && (!h || !h->prefabFound || h->parts.empty())) missing++;
+    if (h) parts += h->parts.size();
+    auto const& t = hand == index::Hand::Left ? s.leftTrail : s.rightTrail;
+    if (a && a->trail && t && !t->materialFound) missing++;
+  }
+  if (s.extraction.HasErrors()) missing += 10;
+  return {missing, parts};
+}
+
+std::pair<int, size_t> NotesScore(NotesSource const& s) {
+  int missing = 0;
+  size_t parts = 0;
+  for (auto const& p : s.parts) {
+    if (!p.prefab.prefabFound || p.prefab.parts.empty()) missing++;
+    parts += p.prefab.parts.size();
+  }
+  if (s.extraction.HasErrors()) missing += 10;
+  return {missing, parts};
+}
+
+template <typename Source, typename Read, typename Score>
+Source FirstComplete(std::vector<index::BundleChoice> const& candidates, Read read, Score score) {
+  std::optional<Source> best;
+  std::pair<int, size_t> bestScore{1 << 30, 0};
+  std::vector<std::string> tried;
+  for (size_t i = 0; i < candidates.size(); i++) {
+    Source s = read(candidates[i], i);
+    auto sc = score(s);
+    tried.push_back(candidates[i].path.filename().string() + " (" + index::ToString(candidates[i].origin) + ")");
+    bool better = !best || sc.first < bestScore.first || (sc.first == bestScore.first && sc.second > bestScore.second);
+    if (better) {
+      best = std::move(s);
+      bestScore = sc;
+    }
+    if (sc.first == 0) break;
+  }
+  if (!best) return Source{};
+  if (tried.size() > 1) {
+    std::string list;
+    for (auto const& t : tried) list += (list.empty() ? "" : ", ") + t;
+    if (bestScore.first == 0)
+      best->extraction.Property("bundle", best->bundleFile, PropertyStatus::Approximated,
+                                "the first bundle tried lacked part of the map's assets, so VTR read this one (tried: " +
+                                    list + ")");
+    else
+      best->extraction.Warn("bundle.incomplete", best->bundleFile,
+                            "No bundle of this map held everything it assigns (tried: " + list +
+                                "); VTR used the most complete one");
+  }
+  return std::move(*best);
+}
+}  // namespace
+
+SaberSource ExtractFromBundles(index::MapEntry const& map, std::vector<index::BundleChoice> const& candidates,
+                               std::string const& bundleSha256, BundleExtractOptions const& options) {
+  return FirstComplete<SaberSource>(
+      candidates,
+      [&](index::BundleChoice const& c, size_t i) {
+        return ExtractFromBundle(map, c.path, index::ToString(c.origin), i == 0 ? bundleSha256 : "", options);
+      },
+      [&](SaberSource const& s) { return SaberScore(map, s); });
+}
+
+NotesSource ExtractNotesFromBundles(index::MapEntry const& map, std::vector<index::BundleChoice> const& candidates,
+                                    std::string const& bundleSha256, BundleExtractOptions const& options) {
+  return FirstComplete<NotesSource>(
+      candidates,
+      [&](index::BundleChoice const& c, size_t i) {
+        return ExtractNotesFromBundle(map, c.path, index::ToString(c.origin), i == 0 ? bundleSha256 : "", options);
+      },
+      [&](NotesSource const& s) { return NotesScore(s); });
+}
+
 }  // namespace vtr

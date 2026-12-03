@@ -98,6 +98,9 @@ struct BundleInfo {
   // The bundle VTR converts from: Quest bundle, then Vivify's conversion, then
   // an unnamed bundle, then the PC bundle (retargeted by VTR).
   std::optional<BundleChoice> Best() const;
+  // Every bundle VTR can read, Best() first, then PC bundles (which always
+  // hold the map's original prefabs), then the rest.
+  std::vector<BundleChoice> Candidates() const;
   std::optional<std::filesystem::path> QuestBundle() const {
     auto b = Best();
     return b ? std::optional<std::filesystem::path>(b->path) : std::nullopt;

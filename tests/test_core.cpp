@@ -296,6 +296,11 @@ TEST(IndexConvertedBundleAndFiltering) {
   CHECK(prefix == "abc__Song_-_X_");
   WriteText(conv / prefix / (prefix + "_0123456789abcdef.vivify"), "UnityFS");
   WriteText(conv / prefix / (prefix + "_0123456789abcdef.vivify.eye-left.vivify"), "UnityFS");
+  // Derived builds Vivify-Quest writes beside the conversion (newer, so they
+  // would win on time): never the map's bundle.
+  WriteText(conv / prefix / (prefix + "_0123456789abcdef_blit.vivify"), "UnityFS");
+  WriteText(conv / prefix / (prefix + "_0123456789abcdef_donor.vivify"), "UnityFS");
+  WriteText(conv / prefix / "other_0123456789abcdef.vivify", "UnityFS");
   // A plain non-Vivify map and an unsafe difficulty path.
   WriteText(root / "plain" / "Info.dat", R"({"_songName":"Plain","_difficultyBeatmapSets":[]})");
   fs::path bad = root / "bad";
@@ -313,6 +318,13 @@ TEST(IndexConvertedBundleAndFiltering) {
   CHECK(r.EligibleCount() == 1);
   CHECK(r.maps[0].eligible && r.maps[0].bundles.converted.has_value());
   CHECK(r.maps[0].bundles.converted->filename().string() == prefix + "_0123456789abcdef.vivify");
+  // Candidates: the conversion first, then (once there is one) the PC bundle.
+  auto cands = r.maps[0].bundles.Candidates();
+  CHECK(cands.size() == 1 && cands[0].origin == index::BundleOrigin::VivifyConverted);
+  WriteText(map / "bundleWindows2021.vivify", "UnityFS");
+  auto withPc = index::IndexMapFolder(map, o).bundles.Candidates();
+  CHECK(withPc.size() == 2 && withPc[0].origin == index::BundleOrigin::VivifyConverted &&
+        withPc[1].origin == index::BundleOrigin::Pc);
   bool sawPathWarning = false;
   for (auto const& d : r.maps[1].report.diagnostics) sawPathWarning |= d.code == "index.path";
   CHECK(sawPathWarning);

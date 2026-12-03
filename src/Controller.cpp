@@ -347,7 +347,7 @@ void Controller::StartConvert() {
     if (wantSaber) {
       try {
         OnMain([this]() { SetProgress(Phase::Extracting, 0.2f, "Reading the saber from the bundle"); });
-        auto source = vtr::ExtractFromBundle(map, bundle, origin, sha, extract);
+        auto source = vtr::ExtractFromBundles(map, map.bundles.Candidates(), sha, extract);
         OnMain([this]() { SetProgress(Phase::Converting, 0.5f, "Converting the saber"); });
         Trace::Step("convert");
         r = vtr::Convert(map, source, options);
@@ -371,7 +371,7 @@ void Controller::StartConvert() {
       try {
         OnMain([this]() { SetProgress(Phase::Extracting, 0.7f, "Reading note prefabs"); });
         Trace::Step("notes");
-        auto notes = vtr::ExtractNotesFromBundle(map, bundle, origin, sha, extract);
+        auto notes = vtr::ExtractNotesFromBundles(map, map.bundles.Candidates(), sha, extract);
         Trace::Step("convert notes");
         n = vtr::ConvertNotes(map, notes, options);
         DebugLog::Line("notes", std::string("finished: ") + vtr::ToString(n.status) + ", " +
