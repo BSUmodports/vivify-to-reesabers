@@ -4,7 +4,7 @@
   "packages": [
     {
       "file": "VTR_Split_Hands_L.reesaber",
-      "presetSha256": "b4f4c286e336179e4815708060aa9ba32d11b1a7715fe10cfd78bb6ae8125867",
+      "presetSha256": "ca919399c9d34e811b7f8d5b599e32ff4105968bac444d2c58e80bf4261b976",
       "geometry": [
         {
           "name": "geometry/left-0.glb",
