@@ -18,7 +18,40 @@ Your maps and Vivify's files are only read, never changed. Errors and warnings a
 
 Each conversion also writes `saber_source.json`, `quest.json` and `provenance.json` to `/sdcard/ModData/com.beatgames.beatsaber/Mods/VTR/results/<map>/`.
 
-## Building
+If you want a guide on how to make the sabers look right, follow the one below. Authored by Fenzo.
+
+<details>
+  <summary>Saber Guides</summary>
+
+  # Saber Appearance Guides!
+
+If you're having trouble getting your sabers to look right, I can fix that. Follow each saber's guide, and you can make cosmetic changes on your own to suit your design taste :3
+
+  <details>
+    <summary>Get Your WIsh</summary>
+  
+  When converting for Get Your Wish, change trail turning to 270 and enable Flip Saber. That's literally all you gotta do. If you want the trail to look brighter, go into the Reesabers menu, select the preset, and hit apply, then select the trail model, go to texture, and change the top texture from the temp file to the built-in "WhitePixel" file. This makes the text in the trail look much more vibrant. 
+  </details>
+
+  <details>
+    <summary>Aether</summary>
+  
+  When converting, change trail turning to 270 and enable Flip Saber. Then in the Reesabers menu, select the preset and hit apply, then hit edit, then select the model, go to material, change the color to anything other than white, then enable reflections. Turn metallicity all the way up and roughness to about halfway, then change Fresnel factor to around 2 or 3, whichever you like best.
+  </details>
+
+### Will add more guides later.
+
+</details>
+
+---
+
+<details>
+  <summary>ew nerd stuff</summary>
+
+  <details>
+    <summary>build it yourself</summary>
+
+  ## Building
 
 ```sh
 qpm restore                 # dependencies into extern/
@@ -35,11 +68,19 @@ build-host/vtr-parity run fixtures            # compare with expected (and quest
 ```
 
 `vtr-parity` is a test tool: it is not a converter you can use instead of the mod, and it is never released.
-
-## CI
+  </details>
+    
+  <details>
+    <summary>whatever CI is</summary>
+  
+  ## CI
 
 - **Nightly build** (`.github/workflows/nightly.yml`): runs every night at 03:23 UTC, or from Actions → Nightly build → Run workflow. Uploads the nightly QMOD, unstripped symbols, build log and metadata as artifacts kept 14 days. It never tags or releases.
 - **Release** (`.github/workflows/release.yml`): start from Actions → Release → Run workflow. Reads the version from `qpm.json` (must match `mod.json` and `qpm_defines.cmake`), fails if tag `v<version>` exists, tests, builds, then tags the built commit and publishes a GitHub Release with the QMOD, debug symbols and checksums, and verifies them. To release again, bump the version.
+  </details>
+  
+  <details>
+    <summary>important documents i guess</summary>
 
 ## Docs
 
@@ -47,3 +88,6 @@ build-host/vtr-parity run fixtures            # compare with expected (and quest
 - [docs/VERIFICATION.md](docs/VERIFICATION.md): what is verified and the in-game checklist.
 - [docs/METRICS.md](docs/METRICS.md): how the output statistics are computed.
 - [.plan/ROADMAP.md](.plan/ROADMAP.md): the milestone plan.
+  </details>
+
+</details>
