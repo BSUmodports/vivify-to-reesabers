@@ -240,6 +240,25 @@ Mapping Map(MaterialInfo const& m, Report& report, std::string const& subject) {
     for (size_t i = 0; i < m.keywords.size() && i < 6; i++) k += (i ? ", " : "") + m.keywords[i];
     prop("keywords", PropertyStatus::Skipped, k);
   }
+  // --- outline (second shader pass) --------------------------------------------
+  for (char const* c : {"_OutlineColor", "_OutlineColour", "_OutlineCol"}) {
+    auto it = m.colors.find(c);
+    if (it == m.colors.end()) continue;
+    float width = 0;
+    for (char const* w : {"_OutlineThickness", "_OutlineWidth", "_OutlineSize", "_Outline"})
+      if (auto v = m.Float(w); v && *v > 0) {
+        width = *v;
+        break;
+      }
+    if (width > 0) {
+      out.outlineColor = it->second;
+      out.outlineWidth = width;
+      prop("outline", PropertyStatus::Approximated,
+           "the shader's " + ToHex(it->second) + " outline (" + std::to_string(width) +
+               ") is drawn as an inflated copy of the model showing its back faces");
+    }
+    break;
+  }
   return out;
 }
 

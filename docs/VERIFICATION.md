@@ -41,6 +41,8 @@ Mark each with date, VTR commit, Vivify-Quest and ReeSabers versions.
 | T2 | Trails: no solid white sheet; textured trails show their texture with see-through black, the right way round; untextured trails fade along their length | re-test owed |
 | O1 | Converted models stand the right way up without turning them by hand (Export Settings "Turn saber 180" on) | re-test owed |
 | D1 | VTR Dev: "VTR Dev" button and orange DEV badge; Mods/VTR/logs/vtr-debug.txt fills; a conversion folder appears per conversion; Check shows the latest dev build; Install puts it in place for the next launch | not yet run |
+| T3 | 0.2.1: Get Your Wish and Aether trail textures start at the saber (one counter-clockwise turn from 0.2.0); "Trail texture turn" changes it after reconverting | re-test owed |
+| N5 | 0.2.1: multi-layer notes (Get Your Wish) show the note colour, a white outline and the black arrow, not pure white | re-test owed |
 | N1 | VTR 0.2.0: converting a map with custom notes (Get Your Wish) makes a Notes preset; ReeSabers 0.4 lists it under notes and shows the map's arrow, dot and chain pieces in play, in the note colours | not yet run |
 | N2 | A map with a custom bomb makes a Bomb preset that ReeSabers shows in play | not yet run |
 | N3 | Note size and orientation match the Vivify map (VTR keeps the map's note-space size; unverified against ReeSabers) | not yet run |

@@ -31,6 +31,11 @@ struct Mapping {
   // tilingLayout {x: scale u, y: scale v, z: offset u, w: offset v} and uvScroll (units/s).
   float tiling[4] = {1, 1, 0, 0};
   float uvScroll[2] = {0, 0};
+  // A shader outline (a second pass drawn around the model, e.g.
+  // _OutlineColor + _OutlineThickness). ReeSabers draws outlines as an
+  // inflated copy of the model showing its back faces.
+  std::optional<Color> outlineColor;
+  float outlineWidth = 0;  // metres, as in the material
 };
 
 // `subject` names the material in report entries.

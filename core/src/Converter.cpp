@@ -285,10 +285,23 @@ HandOutput BuildHand(std::string const& label, std::string const& presetName, st
         }
         out.materials++;
         out.outputMaterials.insert(std::string("model-") + materials::ToString(mapping.category));
-        if (spin) {
-          spinChildren[key.spin].push_back(std::move(module));
-        } else {
-          reesabers::AddModule(pkg, std::move(module));
+        std::vector<json::Value> made;
+        if (mapping.outlineColor) {  // drawn first, behind the model
+          float lo[3] = {1e9f, 1e9f, 1e9f}, hi[3] = {-1e9f, -1e9f, -1e9f};
+          for (auto const& mesh : moved)
+            for (size_t i = 0; i + 2 < mesh.positions.size(); i += 3)
+              for (int a = 0; a < 3; a++) {
+                lo[a] = std::min(lo[a], mesh.positions[i + a]);
+                hi[a] = std::max(hi[a], mesh.positions[i + a]);
+              }
+          float size = std::max({hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2], 0.0f});
+          made.push_back(reesabers::OutlineModule(matName + " (outline)", modelId, *mapping.outlineColor,
+                                                  mapping.outlineWidth, size));
+        }
+        made.push_back(std::move(module));
+        for (auto& m : made) {
+          if (spin) spinChildren[key.spin].push_back(std::move(m));
+          else reesabers::AddModule(pkg, std::move(m));
         }
         modules++;
       }
@@ -492,7 +505,16 @@ namespace {
 void UseNoteColour(json::Value& module) {
   if (auto* cfg = module.FindMut("Config"))
     if (auto* co = cfg->FindMut("ColorOverride"))
-      if (co->GetNumber("colorSource").value_or(0) == 1) co->Set("colorSource", 2);
+      if (co->GetNumber("colorSource").value_or(0) == 1) {
+        // On a note an unforced source is not applied (layers came out white
+        // in game), so force it: multiply the white base by the note colour.
+        co->Set("colorSource", 2);
+        co->Set("type", 0);
+        co->Set("hue", 0.0);
+        co->Set("saturation", 1.0);
+        co->Set("value", 1.0);
+        cfg->Set("ForceColorOverride", true);
+      }
   if (auto* kids = module.FindMut("Children"))
     for (auto& k : kids->MutArray()) UseNoteColour(k);
 }

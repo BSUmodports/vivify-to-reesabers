@@ -52,6 +52,15 @@ json::Value Transform(index::Vec3 position = {}, index::Vec3 rotationEuler = {},
 // textured with textures/<textureId> as its main texture.
 json::Value CustomModelModule(std::string const& name, std::string const& modelId, std::string const& textureId = "");
 
+// An outline as ReeSaber Studio builds one: the same model inflated
+// (MeshSettings.inflate, taken to be millimetres; unverified), showing its
+// back faces, no depth write, drawn before the model, in a fixed colour.
+// `modelSize` (largest extent, metres) caps the width at 2 % of it: shader
+// outline widths use the shader's own scale (Get Your Wish's 0.125 on a 0.5 m
+// note would be a quarter of the note), while Studio's outlines are 1-2.5 %.
+json::Value OutlineModule(std::string const& name, std::string const& modelId, Color color, float widthMetres,
+                          float modelSize);
+
 struct TrailConversion {
   json::Value module;  // reezonate.simple-trail
 };

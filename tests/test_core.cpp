@@ -1465,3 +1465,28 @@ TEST(NotesBecomeReeSabersNoteAndBombPresets) {
   bad.Finish();
   CHECK(reesabers::Validate(bad.bytes).error.find("does not belong") != std::string::npos);
 }
+
+TEST(TrailTextureTurnsAndNoteOutlines) {
+  // 2 wide x 1 high [A B]: one CCW turn gives 1 wide x 2 high [B; A]; four turns are the identity.
+  std::string img = std::string{1, 1, 1, 1} + std::string{2, 2, 2, 2};
+  uint32_t w = 2, h = 1;
+  png::RotateCcw(img, w, h, 1);
+  CHECK(w == 1 && h == 2 && img[0] == 2 && img[4] == 1);
+  png::RotateCcw(img, w, h, 3);
+  CHECK(w == 2 && h == 1 && img[0] == 1 && img[4] == 2);
+  // A shader outline becomes an inflated back-face copy, capped to the model's size.
+  MaterialInfo m;
+  m.name = "Outlined";
+  m.shader = "Custom/Unlit Outline";
+  m.colors["_Color"] = Color{1, 1, 1, 1};
+  m.colors["_OutlineColor"] = Color{1, 1, 1, 1};
+  m.floats["_OutlineThickness"] = 0.125f;
+  Report r;
+  auto mapping = materials::Map(m, r, "m");
+  CHECK(mapping.outlineColor.has_value() && mapping.outlineWidth == 0.125f);
+  auto o = reesabers::OutlineModule("o", "x.glb", *mapping.outlineColor, mapping.outlineWidth, 0.5f);
+  auto const* cfg = o.Find("Config");
+  CHECK(std::fabs(cfg->Find("MeshSettings")->GetNumber("inflate").value() - 10.0) < 1e-3);
+  CHECK(cfg->Find("MaterialSettings")->GetNumber("cullMode") == 1.0);
+  CHECK(cfg->Find("ForceColorOverride")->AsBool());
+}

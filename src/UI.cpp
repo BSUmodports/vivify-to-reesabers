@@ -328,6 +328,19 @@ void LeftViewController::DidActivate(bool firstActivation, bool, bool) {
                                                           })),
                              "Beat Saber trails run their texture along the trail, ReeSabers' across it. On: the "
                              "texture is turned to match. Turn off if trail textures look sideways.");
+    {
+      auto* turn = BSML::Lite::CreateIncrementSetting(parent, "Trail texture turn", 0, 90.0f,
+                                                      static_cast<float>(config.trailTextureTurns * 90), 0.0f, 270.0f,
+                                                      [](float v) {
+                                                        Config::Get().trailTextureTurns =
+                                                            (static_cast<int>(v + 0.5f) / 90) % 4;
+                                                        Config::Get().Save();
+                                                      });
+      SetWidth(turn->get_gameObject(), W);
+      BSML::Lite::AddHoverHint(turn->get_gameObject(),
+                               "Extra counter-clockwise turn (degrees) for trail textures. 90 puts the texture's "
+                               "saber edge on the saber (found in game with 0.2.0). Convert again after changing.");
+    }
     Text(parent,
          "<color=#bbbbbb>Color and Original export arrive in VTR 0.4.0. Until then, use Try On in the Output panel to "
          "install a converted preset into ReeSabers.</color>",

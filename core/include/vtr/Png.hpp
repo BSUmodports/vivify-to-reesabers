@@ -32,6 +32,10 @@ TrailTextureFix PrepareTrailTexture(std::string& rgba);
 // Rows top to bottom; width and height swap.
 void RelayTrailForReeSabers(std::string& rgba, uint32_t& width, uint32_t& height);
 
+// Turns the image `turns` quarter turns counter-clockwise (rows top to
+// bottom). Width and height swap on odd turns.
+void RotateCcw(std::string& rgba, uint32_t& width, uint32_t& height, int turns);
+
 // Grey image of the alpha channel (R = G = B = A = alpha), for ReeSabers'
 // opacity texture slot.
 std::string AlphaAsGrey(std::string const& rgba);

@@ -113,6 +113,22 @@ void RelayTrailForReeSabers(std::string& rgba, uint32_t& width, uint32_t& height
   height = w;
 }
 
+void RotateCcw(std::string& rgba, uint32_t& width, uint32_t& height, int turns) {
+  turns = ((turns % 4) + 4) % 4;
+  for (int t = 0; t < turns; t++) {
+    // One CCW turn: out(row r, col c) = in(row c, col w-1-r); out is h wide, w high.
+    uint32_t const w = width, h = height;
+    std::string out(rgba.size(), '\0');
+    for (uint32_t r = 0; r < w; r++)
+      for (uint32_t c = 0; c < h; c++)
+        std::memcpy(out.data() + (static_cast<size_t>(r) * h + c) * 4,
+                    rgba.data() + (static_cast<size_t>(c) * w + (w - 1 - r)) * 4, 4);
+    rgba.swap(out);
+    width = h;
+    height = w;
+  }
+}
+
 std::string AlphaAsGrey(std::string const& rgba) {
   std::string out(rgba.size(), '\0');
   for (size_t i = 0; i + 3 < rgba.size(); i += 4) out[i] = out[i + 1] = out[i + 2] = out[i + 3] = rgba[i + 3];
