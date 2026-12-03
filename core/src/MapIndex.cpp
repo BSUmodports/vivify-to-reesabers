@@ -132,6 +132,21 @@ std::optional<BundleChoice> BundleInfo::Best() const {
   return std::nullopt;
 }
 
+std::vector<BundleChoice> BundleInfo::Candidates() const {
+  std::vector<BundleChoice> out;
+  auto add = [&](fs::path const& p, BundleOrigin o) {
+    for (auto const& c : out)
+      if (c.path == p) return;
+    out.push_back({p, o});
+  };
+  if (auto b = Best()) add(b->path, b->origin);
+  for (auto const& w : windows) add(w, BundleOrigin::Pc);
+  if (android) add(*android, BundleOrigin::Android);
+  if (converted) add(*converted, BundleOrigin::VivifyConverted);
+  for (auto const& u : unnamed) add(u, BundleOrigin::Unnamed);
+  return out;
+}
+
 bool IsUnityBundle(fs::path const& file) {
   std::ifstream in(file, std::ios::binary);
   char sig[7] = {};
@@ -399,12 +414,19 @@ MapEntry IndexMapFolder(fs::path const& folder, Options const& options) {
     std::string const prefix = ConvertedPrefix(entry.folderName);
     std::optional<fs::file_time_type> newest, newestReplay;
     std::optional<fs::path> replay;
-    auto consider = [&](fs::path const& p, bool flat) {
+    auto consider = [&](fs::path const& p) {
       std::error_code fec;
       if (p.extension() != ".vivify" || !fs::is_regular_file(fs::symlink_status(p, fec))) return;
+      // Only the main conversion, <prefix>_<16 hex digits>[_replay]: Vivify-Quest
+      // keeps derived builds (_blit, _donor, eye and tessellation builds) beside
+      // it, and those are not the map's full bundle.
       std::string stem = p.stem().string();
-      if (stem.find('.') != std::string::npos || stem.size() < 18) return;
-      if (flat && stem.rfind(prefix + "_", 0) != 0) return;
+      bool const isReplay = stem.ends_with("_replay");
+      std::string core = isReplay ? stem.substr(0, stem.size() - 7) : stem;
+      if (core.size() < 17 || core[core.size() - 17] != '_') return;
+      if (!std::all_of(core.end() - 16, core.end(), [](char c) { return std::isxdigit(static_cast<unsigned char>(c)); }))
+        return;
+      if (core.substr(0, core.size() - 17) != prefix) return;
       auto t = fs::last_write_time(p, fec);
       if (fec) return;
       if (stem.ends_with("_replay")) {
@@ -414,10 +436,10 @@ MapEntry IndexMapFolder(fs::path const& folder, Options const& options) {
         entry.bundles.converted = p;
       }
     };
-    for (auto const& f : fs::directory_iterator(*options.convertedRoot / prefix, ec)) consider(f.path(), false);
+    for (auto const& f : fs::directory_iterator(*options.convertedRoot / prefix, ec)) consider(f.path());
     ec.clear();
     if (!entry.bundles.converted)
-      for (auto const& f : fs::directory_iterator(*options.convertedRoot, ec)) consider(f.path(), true);
+      for (auto const& f : fs::directory_iterator(*options.convertedRoot, ec)) consider(f.path());
     if (!entry.bundles.converted && replay) entry.bundles.converted = replay;
   }
 
@@ -752,8 +774,9 @@ IndexResult IndexAll(Options const& options) {
 
   // Previous results by folder path.
   std::map<std::string, json::Value const*> previous;
-  // Caches from before 0.2.0 have no note assignments: read everything again.
-  if (options.cache != nullptr && options.cache->GetString("format").value_or("") == "vtr-index-cache/2")
+  // Older caches (no note assignments before 0.2.0; a Vivify-Quest derived build
+  // could be picked as the converted bundle before 0.2.3): read everything again.
+  if (options.cache != nullptr && options.cache->GetString("format").value_or("") == "vtr-index-cache/3")
     if (auto const* list = options.cache->Find("folders"))
       for (auto const& f : list->AsArray())
         if (auto p = f.GetString("path")) previous[*p] = &f;
@@ -788,7 +811,7 @@ IndexResult IndexAll(Options const& options) {
     if (options.progress) options.progress(++done, folders.size());
   }
   result.cache = json::Value::MakeObject();
-  result.cache.Set("format", "vtr-index-cache/2");
+  result.cache.Set("format", "vtr-index-cache/3");
   result.cache.Set("folders", std::move(cacheFolders));
   std::stable_sort(result.maps.begin(), result.maps.end(), [](MapEntry const& a, MapEntry const& b) {
     if (a.eligible != b.eligible) return a.eligible;

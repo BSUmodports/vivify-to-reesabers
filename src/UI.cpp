@@ -272,6 +272,30 @@ void LeftViewController::DidActivate(bool firstActivation, bool, bool) {
                                      })),
         "Use the map's trail texture. Turn off if a converted trail does not show up: the trail is then drawn plain "
         "in your saber colour.");
+    BSML::Lite::AddHoverHint(row(BSML::Lite::CreateToggle(parent, "Mirror trail X", config.trailMirrorX,
+                                                          [](bool v) {
+                                                            Config::Get().trailMirrorX = v;
+                                                            Config::Get().Save();
+                                                          })),
+                             "Mirror trail textures left-right. Convert again after changing.");
+    BSML::Lite::AddHoverHint(row(BSML::Lite::CreateToggle(parent, "Mirror trail Y", config.trailMirrorY,
+                                                          [](bool v) {
+                                                            Config::Get().trailMirrorY = v;
+                                                            Config::Get().Save();
+                                                          })),
+                             "Mirror trail textures top-bottom. Convert again after changing.");
+    BSML::Lite::AddHoverHint(row(BSML::Lite::CreateToggle(parent, "Mirror model X", config.modelMirrorX,
+                                                          [](bool v) {
+                                                            Config::Get().modelMirrorX = v;
+                                                            Config::Get().Save();
+                                                          })),
+                             "Mirror saber and note model textures left-right. Convert again after changing.");
+    BSML::Lite::AddHoverHint(row(BSML::Lite::CreateToggle(parent, "Mirror model Y", config.modelMirrorY,
+                                                          [](bool v) {
+                                                            Config::Get().modelMirrorY = v;
+                                                            Config::Get().Save();
+                                                          })),
+                             "Mirror saber and note model textures top-bottom. Convert again after changing.");
     BSML::Lite::AddHoverHint(
         row(BSML::Lite::CreateToggle(parent, "Count polygons", config.meshCountMode == MeshCountMode::Polygons,
                                      [](bool v) {

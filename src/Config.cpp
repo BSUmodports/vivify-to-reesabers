@@ -42,6 +42,10 @@ void Config::Load() {
   if (auto const* p = v.Find("showPreview"); p && p->IsBool()) showPreview = p->AsBool();
   if (auto const* x = v.Find("turnSaber"); x && x->IsBool()) turnSaber = x->AsBool();
   if (auto const* x = v.Find("relayTrailTextures"); x && x->IsBool()) relayTrailTextures = x->AsBool();
+  if (auto const* x = v.Find("trailMirrorX"); x && x->IsBool()) trailMirrorX = x->AsBool();
+  if (auto const* x = v.Find("trailMirrorY"); x && x->IsBool()) trailMirrorY = x->AsBool();
+  if (auto const* x = v.Find("modelMirrorX"); x && x->IsBool()) modelMirrorX = x->AsBool();
+  if (auto const* x = v.Find("modelMirrorY"); x && x->IsBool()) modelMirrorY = x->AsBool();
   if (auto n = v.GetNumber("trailTextureTurns")) trailTextureTurns = ((static_cast<int>(*n) % 4) + 4) % 4;
   if (auto const* x = v.Find("debugLogging"); x && x->IsBool()) debugLogging = x->AsBool();
   if (auto const* x = v.Find("devAutoInstall"); x && x->IsBool()) devAutoInstall = x->AsBool();
@@ -71,6 +75,10 @@ void Config::Save() const {
   v.Set("turnSaber", turnSaber);
   v.Set("relayTrailTextures", relayTrailTextures);
   v.Set("trailTextureTurns", trailTextureTurns);
+  v.Set("trailMirrorX", trailMirrorX);
+  v.Set("trailMirrorY", trailMirrorY);
+  v.Set("modelMirrorX", modelMirrorX);
+  v.Set("modelMirrorY", modelMirrorY);
   v.Set("debugLogging", debugLogging);
   v.Set("devAutoInstall", devAutoInstall);
   v.Set("devUseNightly", devUseNightly);

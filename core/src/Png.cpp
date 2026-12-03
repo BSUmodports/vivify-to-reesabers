@@ -129,6 +129,21 @@ void RotateCcw(std::string& rgba, uint32_t& width, uint32_t& height, int turns) 
   }
 }
 
+void Mirror(std::string& rgba, uint32_t width, uint32_t height, bool x, bool y) {
+  if (rgba.size() < static_cast<size_t>(width) * height * 4) return;
+  if (x)
+    for (uint32_t r = 0; r < height; r++)
+      for (uint32_t c = 0; c < width / 2; c++)
+        for (int k = 0; k < 4; k++)
+          std::swap(rgba[(static_cast<size_t>(r) * width + c) * 4 + k],
+                    rgba[(static_cast<size_t>(r) * width + (width - 1 - c)) * 4 + k]);
+  if (y)
+    for (uint32_t r = 0; r < height / 2; r++)
+      std::swap_ranges(rgba.begin() + static_cast<std::ptrdiff_t>(static_cast<size_t>(r) * width * 4),
+                       rgba.begin() + static_cast<std::ptrdiff_t>(static_cast<size_t>(r + 1) * width * 4),
+                       rgba.begin() + static_cast<std::ptrdiff_t>(static_cast<size_t>(height - 1 - r) * width * 4));
+}
+
 std::string AlphaAsGrey(std::string const& rgba) {
   std::string out(rgba.size(), '\0');
   for (size_t i = 0; i + 3 < rgba.size(); i += 4) out[i] = out[i + 1] = out[i + 2] = out[i + 3] = rgba[i + 3];

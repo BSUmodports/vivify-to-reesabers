@@ -296,6 +296,11 @@ TEST(IndexConvertedBundleAndFiltering) {
   CHECK(prefix == "abc__Song_-_X_");
   WriteText(conv / prefix / (prefix + "_0123456789abcdef.vivify"), "UnityFS");
   WriteText(conv / prefix / (prefix + "_0123456789abcdef.vivify.eye-left.vivify"), "UnityFS");
+  // Derived builds Vivify-Quest writes beside the conversion (newer, so they
+  // would win on time): never the map's bundle.
+  WriteText(conv / prefix / (prefix + "_0123456789abcdef_blit.vivify"), "UnityFS");
+  WriteText(conv / prefix / (prefix + "_0123456789abcdef_donor.vivify"), "UnityFS");
+  WriteText(conv / prefix / "other_0123456789abcdef.vivify", "UnityFS");
   // A plain non-Vivify map and an unsafe difficulty path.
   WriteText(root / "plain" / "Info.dat", R"({"_songName":"Plain","_difficultyBeatmapSets":[]})");
   fs::path bad = root / "bad";
@@ -313,6 +318,13 @@ TEST(IndexConvertedBundleAndFiltering) {
   CHECK(r.EligibleCount() == 1);
   CHECK(r.maps[0].eligible && r.maps[0].bundles.converted.has_value());
   CHECK(r.maps[0].bundles.converted->filename().string() == prefix + "_0123456789abcdef.vivify");
+  // Candidates: the conversion first, then (once there is one) the PC bundle.
+  auto cands = r.maps[0].bundles.Candidates();
+  CHECK(cands.size() == 1 && cands[0].origin == index::BundleOrigin::VivifyConverted);
+  WriteText(map / "bundleWindows2021.vivify", "UnityFS");
+  auto withPc = index::IndexMapFolder(map, o).bundles.Candidates();
+  CHECK(withPc.size() == 2 && withPc[0].origin == index::BundleOrigin::VivifyConverted &&
+        withPc[1].origin == index::BundleOrigin::Pc);
   bool sawPathWarning = false;
   for (auto const& d : r.maps[1].report.diagnostics) sawPathWarning |= d.code == "index.path";
   CHECK(sawPathWarning);
@@ -1489,4 +1501,18 @@ TEST(TrailTextureTurnsAndNoteOutlines) {
   CHECK(std::fabs(cfg->Find("MeshSettings")->GetNumber("inflate").value() - 10.0) < 1e-3);
   CHECK(cfg->Find("MaterialSettings")->GetNumber("cullMode") == 1.0);
   CHECK(cfg->Find("ForceColorOverride")->AsBool());
+}
+
+TEST(TextureMirror) {
+  // 2x2: [A B; C D] -> X: [B A; D C], Y: [C D; A B].
+  auto img = [] { return std::string{1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4}; };
+  std::string x = img();
+  png::Mirror(x, 2, 2, true, false);
+  CHECK(x[0] == 2 && x[4] == 1 && x[8] == 4 && x[12] == 3);
+  std::string y = img();
+  png::Mirror(y, 2, 2, false, true);
+  CHECK(y[0] == 3 && y[4] == 4 && y[8] == 1 && y[12] == 2);
+  std::string both = img();
+  png::Mirror(both, 2, 2, true, true);
+  CHECK(both[0] == 4 && both[12] == 1);
 }

@@ -28,6 +28,10 @@ struct BundleExtractOptions {
   // Then this many quarter turns counter-clockwise. 1: what players found
   // right in game with 0.2.0's textures (the saber edge was a quarter turn off).
   int trailTextureTurns = 1;
+  // Then mirrored left-right (X) and/or top-bottom (Y), set in game.
+  bool trailMirrorX = false, trailMirrorY = false;
+  // Model (saber and note) textures: mirrored left-right / top-bottom.
+  bool modelMirrorX = false, modelMirrorY = false;
   // Called before each step ("read mesh Saber", ...), e.g. for a crash trace.
   std::function<void(std::string const&)> step;
 };
@@ -36,11 +40,23 @@ SaberSource ExtractFromBundle(index::MapEntry const& map, std::filesystem::path 
                               std::string const& bundleOrigin, std::string const& bundleSha256,
                               BundleExtractOptions const& options = {});
 
+// Tries `candidates` in order (BundleInfo::Candidates()) and returns the
+// first read in which every assigned prefab was found with geometry; if none
+// manages that, the read with the most model parts. A Vivify-Quest converted
+// bundle that lacks the saber falls back to the map's PC bundle.
+// `bundleSha256` belongs to candidates[0].
+SaberSource ExtractFromBundles(index::MapEntry const& map, std::vector<index::BundleChoice> const& candidates,
+                               std::string const& bundleSha256, BundleExtractOptions const& options = {});
+
 // VTR 0.2.0: reads the map's note, chain and bomb prefabs (the earliest
 // assignment of each kind). Separate from the saber read, so a failure here
 // never affects saber conversion.
 NotesSource ExtractNotesFromBundle(index::MapEntry const& map, std::filesystem::path const& bundle,
                                    std::string const& bundleOrigin, std::string const& bundleSha256,
                                    BundleExtractOptions const& options = {});
+
+// The same fallback for note prefabs.
+NotesSource ExtractNotesFromBundles(index::MapEntry const& map, std::vector<index::BundleChoice> const& candidates,
+                                    std::string const& bundleSha256, BundleExtractOptions const& options = {});
 
 }  // namespace vtr
