@@ -1490,3 +1490,17 @@ TEST(TrailTextureTurnsAndNoteOutlines) {
   CHECK(cfg->Find("MaterialSettings")->GetNumber("cullMode") == 1.0);
   CHECK(cfg->Find("ForceColorOverride")->AsBool());
 }
+
+TEST(TextureMirror) {
+  // 2x2: [A B; C D] -> X: [B A; D C], Y: [C D; A B].
+  auto img = [] { return std::string{1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4}; };
+  std::string x = img();
+  png::Mirror(x, 2, 2, true, false);
+  CHECK(x[0] == 2 && x[4] == 1 && x[8] == 4 && x[12] == 3);
+  std::string y = img();
+  png::Mirror(y, 2, 2, false, true);
+  CHECK(y[0] == 3 && y[4] == 4 && y[8] == 1 && y[12] == 2);
+  std::string both = img();
+  png::Mirror(both, 2, 2, true, true);
+  CHECK(both[0] == 4 && both[12] == 1);
+}

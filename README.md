@@ -4,7 +4,7 @@ A Beat Saber Quest mod that finds installed [Vivify-Quest](https://github.com/tr
 
 - **Game:** Beat Saber 1.40.8 only (VTR 0.0.x–0.4.x).
 - **Needs:** Vivify-Quest, ReeSabers 0.4.0 or newer.
-- **Status:** 0.2.1. Builds and passes off-device tests; in-game checks are still owed (see [docs/VERIFICATION.md](docs/VERIFICATION.md)). The ReeSabers 0.4 preset format and restartless try-on are **not yet verified** on a real install.
+- **Status:** 0.2.2. Builds and passes off-device tests; in-game checks are still owed (see [docs/VERIFICATION.md](docs/VERIFICATION.md)). The ReeSabers 0.4 preset format and restartless try-on are **not yet verified** on a real install.
 
 ## Using it
 

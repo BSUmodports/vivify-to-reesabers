@@ -27,7 +27,11 @@ struct Config {
   bool showPreview = true;
   bool turnSaber = true;  // Export: turn the converted saber 180 degrees around Z (ReeSabers showed models upside down)
   bool relayTrailTextures = true;
-  int trailTextureTurns = 1;  // Export: quarter turns counter-clockwise after the re-lay  // Export: re-lay trail textures for ReeSabers' UV layout
+  int trailTextureTurns = 1;
+  bool trailMirrorX = false;  // mirror trail textures left-right
+  bool trailMirrorY = false;  // mirror trail textures top-bottom
+  bool modelMirrorX = false;  // mirror model textures left-right
+  bool modelMirrorY = false;  // mirror model textures top-bottom  // Export: quarter turns counter-clockwise after the re-lay  // Export: re-lay trail textures for ReeSabers' UV layout
   bool debugLogging = std::string_view(VTR_BUILD_CHANNEL) == "dev";  // Dev builds: automatic debug log (Mods/VTR/logs)
   bool devAutoInstall = false;  // Dev builds: install the newest dev build by itself when the menu opens
   bool devUseNightly = false;  // Dev builds: take builds from the nightly release instead of the dev release

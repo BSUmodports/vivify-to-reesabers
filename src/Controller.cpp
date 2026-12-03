@@ -302,11 +302,15 @@ void Controller::StartConvert() {
   extract.wantTrails = config.convertTrails;
   extract.relayTrailTextures = config.relayTrailTextures;
   extract.trailTextureTurns = config.trailTextureTurns;
+  extract.trailMirrorX = config.trailMirrorX;
+  extract.trailMirrorY = config.trailMirrorY;
+  extract.modelMirrorX = config.modelMirrorX;
+  extract.modelMirrorY = config.modelMirrorY;
   bool const turnSaber = config.turnSaber;
   DebugLog::Line("convert", "start '" + map.folderName + "' from " + bundle.string() + " (" + origin + "); trails " +
                                 (extract.wantTrails ? "on" : "off") + ", textures " + (extract.readTextures ? "on" : "off") +
                                 ", animations " + (extract.readAnimations ? "on" : "off") + ", trail texture " +
-                                (config.trailTextures ? "on" : "off") + ", relay " + (extract.relayTrailTextures ? "on" : "off") + ", turns " + std::to_string(extract.trailTextureTurns) +
+                                (config.trailTextures ? "on" : "off") + ", relay " + (extract.relayTrailTextures ? "on" : "off") + ", turns " + std::to_string(extract.trailTextureTurns) + ", mirror trail " + (extract.trailMirrorX ? "X" : "") + (extract.trailMirrorY ? "Y" : "") + " model " + (extract.modelMirrorX ? "X" : "") + (extract.modelMirrorY ? "Y" : "") +
                                 ", turn saber " + (turnSaber ? "on" : "off"));
   bool const trailTextures = config.trailTextures;
   Trace::Begin(map.folderName);

@@ -36,6 +36,9 @@ void RelayTrailForReeSabers(std::string& rgba, uint32_t& width, uint32_t& height
 // bottom). Width and height swap on odd turns.
 void RotateCcw(std::string& rgba, uint32_t& width, uint32_t& height, int turns);
 
+// Mirrors the image left-right (`x`) and/or top-bottom (`y`). Rows top to bottom.
+void Mirror(std::string& rgba, uint32_t width, uint32_t height, bool x, bool y);
+
 // Grey image of the alpha channel (R = G = B = A = alpha), for ReeSabers'
 // opacity texture slot.
 std::string AlphaAsGrey(std::string const& rgba);

@@ -339,10 +339,17 @@ class Extractor {
         *trailNote += std::string(trailNote->empty() ? "" : "; ") + "turned " + std::to_string(turns * 90) +
                       " degrees counter-clockwise";
       }
+      if (opt_.trailMirrorX || opt_.trailMirrorY) {
+        png::Mirror(rgba, ow, oh, opt_.trailMirrorX, opt_.trailMirrorY);
+        *trailNote += std::string(trailNote->empty() ? "" : "; ") + "mirrored" + (opt_.trailMirrorX ? " left-right" : "") +
+                      (opt_.trailMirrorX && opt_.trailMirrorY ? " and" : "") + (opt_.trailMirrorY ? " top-bottom" : "");
+      }
       if (opacityPng != nullptr) {
         std::string grey = png::AlphaAsGrey(rgba);
         *opacityPng = png::EncodeRgba(ow, oh, reinterpret_cast<uint8_t const*>(grey.data()));
       }
+    } else if (opt_.modelMirrorX || opt_.modelMirrorY) {
+      png::Mirror(rgba, ow, oh, opt_.modelMirrorX, opt_.modelMirrorY);
     }
     return png::EncodeRgba(ow, oh, reinterpret_cast<uint8_t const*>(rgba.data()));
   }
