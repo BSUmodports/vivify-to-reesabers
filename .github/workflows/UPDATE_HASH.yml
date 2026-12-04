@@ -1,6 +1,6 @@
 name: Update preset hashes
 
-on:
+"on":
   push:
     branches:
       - "**"
