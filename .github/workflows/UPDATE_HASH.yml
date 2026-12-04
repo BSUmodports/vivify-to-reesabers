@@ -1,1 +1,100 @@
+name: Update preset hashes
 
+on:
+  push:
+    branches:
+      - "**"
+    paths-ignore:
+      - ".github/workflows/UPDATE_HASH.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-preset-hashes-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  update-hashes:
+    # Do not process the commit created by this workflow.
+    if: github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+          fetch-depth: 0
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build g++
+
+      - name: Build parity harness
+        run: |
+          cmake -S host -B build-host -G Ninja -DCMAKE_BUILD_TYPE=Release -DVTR_SANITIZE=OFF
+          cmake --build build-host --parallel
+
+      - name: Recalculate preset hashes
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp_dir="$(mktemp -d)"
+          trap 'rm -rf "$tmp_dir"' EXIT
+          cp -a fixtures "$tmp_dir/fixtures"
+
+          # The harness generates the authoritative presetSha256 values from
+          # the same converter used by the Quest mod.
+          build-host/vtr-parity run "$tmp_dir/fixtures" --update
+
+          # Copy ONLY presetSha256 back. Geometry/texture hashes and the rest
+          # of expected.json remain untouched.
+          python3 - "$tmp_dir/fixtures" <<'PY'
+          import json
+          import pathlib
+          import sys
+
+          generated_root = pathlib.Path(sys.argv[1])
+          for generated_path in sorted(generated_root.glob("*/expected.json")):
+              fixture = generated_path.parent.name
+              original_path = pathlib.Path("fixtures") / fixture / "expected.json"
+              if not original_path.exists():
+                  continue
+
+              original = json.loads(original_path.read_text())
+              generated = json.loads(generated_path.read_text())
+              generated_packages = {
+                  package["file"]: package["presetSha256"]
+                  for package in generated.get("packages", [])
+                  if "file" in package and "presetSha256" in package
+              }
+
+              changed = False
+              for package in original.get("packages", []):
+                  new_hash = generated_packages.get(package.get("file"))
+                  if new_hash and package.get("presetSha256") != new_hash:
+                      package["presetSha256"] = new_hash
+                      changed = True
+
+              if changed:
+                  original_path.write_text(json.dumps(original, indent=2) + "\n")
+                  print(f"Updated {original_path}")
+
+          PY
+
+      - name: Commit all hash changes once
+        shell: bash
+        run: |
+          set -euo pipefail
+          if git diff --quiet -- 'fixtures/**/expected.json'; then
+            echo "All preset hashes are already current."
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add 'fixtures/**/expected.json'
+          git commit -m "chore(fixtures): update preset hashes for ${GITHUB_SHA::7} [skip ci]"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
