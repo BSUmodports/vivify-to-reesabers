@@ -9,6 +9,7 @@
 * Fixed (needs re-testing): white notes and white saber models. Parts that follow the game colour now carry exactly what ReeSabers' own exported presets carry (no forced colour, colour source 0); VTR's earlier "saber colour" / "note colour" source numbers, taken from community tools, left layers white in game
 * Fixed: sabers whose shader uses its own colour property instead of _Color (Friends' hands use "_Colorrr", a skin tone) came out white; VTR now takes the shader's main colour property
 * Changed: parts with no colour and no texture to go by (the shader computes the look) follow the game colour instead of turning white
+* Changed: Export Settings "Turn saber 180" is now "Flip saber" (a 180 degree turn around X, Fenzo's fix from game testing), and "Trail texture turn" defaults to 270, the setting the saber guides found right for Get Your Wish and Aether. A turn already saved in your Config is kept
 * Added: `vtr-parity colortest <dir>` writes "VTR Colour Test" saber and notes presets: eight numbered cubes, each with a different ReeSabers colour setting, to settle in game which settings colour a part
 
 ## v0.2.3 - unreleased

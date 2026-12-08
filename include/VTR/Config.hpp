@@ -27,7 +27,7 @@ struct Config {
   bool showPreview = true;
   bool turnSaber = true;  // Export: turn the converted saber 180 degrees around Z (ReeSabers showed models upside down)
   bool relayTrailTextures = true;
-  int trailTextureTurns = 1;
+  int trailTextureTurns = 3;  // 270: what the in-game guides found right for Get Your Wish and Aether
   bool trailMirrorX = false;  // mirror trail textures left-right
   bool trailMirrorY = false;  // mirror trail textures top-bottom
   bool modelMirrorX = false;  // mirror model textures left-right

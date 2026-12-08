@@ -71,7 +71,7 @@ void OrientSaber(reesabers::Package& pkg, index::Vec3 rotation, Report& report) 
   report.Property("model", "orientation", PropertyStatus::Approximated,
                   "turned (" + std::to_string(static_cast<int>(rotation.x)) + ", " +
                       std::to_string(static_cast<int>(rotation.y)) + ", " + std::to_string(static_cast<int>(rotation.z)) +
-                      ") degrees so it stands the right way up in ReeSabers (change in Export Settings)");
+                      ") degrees so it stands the right way up in ReeSabers (\"Flip saber\" in Export Settings)");
 }
 
 }  // namespace

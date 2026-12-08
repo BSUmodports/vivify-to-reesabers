@@ -1180,7 +1180,7 @@ TEST(SaberTurnedAsAWhole) {
   CHECK(r.status == ConversionStatus::Success && r.validations.at(0).ok);
   auto const& mods = r.packages[0].preset.Find("Roots")->AsArray()[0].Find("Modules")->AsArray();
   CHECK(mods.size() == 1 && mods[0].GetString("ModuleId") == std::string("reezonate.empty"));
-  CHECK(mods[0].Find("Config")->Find("LocalTransform")->Find("Rotation")->GetNumber("z") == 180.0);
+  CHECK(mods[0].Find("Config")->Find("LocalTransform")->Find("Rotation")->GetNumber("x") == 180.0);
   CHECK(!mods[0].Find("Children")->AsArray().empty());
 }
 
