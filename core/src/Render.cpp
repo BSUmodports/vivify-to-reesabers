@@ -23,6 +23,7 @@ std::vector<uint8_t> Draw(std::vector<PreviewModel> const& models, View const& v
   for (auto const& m : models) {
     for (size_t i = 0; i + 2 < m.mesh.positions.size(); i += 3)
       for (int k = 0; k < 3; k++) {
+        if (!std::isfinite(m.mesh.positions[i + k])) continue;
         mn[k] = std::min(mn[k], m.mesh.positions[i + k]);
         mx[k] = std::max(mx[k], m.mesh.positions[i + k]);
       }
@@ -57,10 +58,17 @@ std::vector<uint8_t> Draw(std::vector<PreviewModel> const& models, View const& v
       for (size_t t = 0; t + 2 < tris.size(); t += 3, triIndex++) {
         if (triIndex % stride) continue;
         P3 v[3];
+        bool bad = false;
         for (int k = 0; k < 3; k++) {
           uint32_t i = tris[t + k];
+          if (static_cast<size_t>(i) * 3 + 2 >= m.mesh.positions.size()) {
+            bad = true;
+            break;
+          }
           v[k] = project(m.mesh.positions[i * 3], m.mesh.positions[i * 3 + 1], m.mesh.positions[i * 3 + 2], side);
+          bad |= !std::isfinite(v[k].x) || !std::isfinite(v[k].y) || !std::isfinite(v[k].z);
         }
+        if (bad) continue;
         // Flat shading from the face normal (two-sided).
         float ax = v[1].x - v[0].x, ay = v[1].y - v[0].y, az = v[1].z - v[0].z;
         float bx = v[2].x - v[0].x, by = v[2].y - v[0].y, bz = v[2].z - v[0].z;

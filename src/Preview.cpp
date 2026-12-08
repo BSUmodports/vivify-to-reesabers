@@ -8,12 +8,15 @@
 #include <thread>
 
 #include "UnityEngine/GameObject.hpp"
+#include "UnityEngine/HideFlags.hpp"
 #include "UnityEngine/Rect.hpp"
 #include "UnityEngine/Sprite.hpp"
 #include "UnityEngine/Texture2D.hpp"
 #include "UnityEngine/TextureFormat.hpp"
 #include "UnityEngine/Vector2.hpp"
 #include "VTR/Common.hpp"
+#include "VTR/DebugLog.hpp"
+#include "VTR/Trace.hpp"
 #include "bsml/shared/BSML/MainThreadScheduler.hpp"
 #include "vtr/Render.hpp"
 
@@ -27,7 +30,10 @@ constexpr double kFrameSeconds = 1.0 / 15.0;
 
 using Clock = std::chrono::steady_clock;
 
-HMUI::ImageView* gImage = nullptr;
+// UnityW: true only while the image is still alive in Unity. A raw pointer
+// outlived the panel when Unity destroyed it, and the next frame's set_sprite
+// on the dead object threw an il2cpp exception that took the game down.
+UnityW<HMUI::ImageView> gImage;
 SafePtrUnity<UnityEngine::Texture2D> gTexture;
 SafePtrUnity<UnityEngine::Sprite> gSprite;
 std::shared_ptr<std::vector<vtr::PreviewModel> const> gModels;
@@ -41,30 +47,49 @@ std::mutex gMutex;  // guards gPending
 std::vector<uint8_t> gPending;
 int gPendingGeneration = -1;
 std::atomic<bool> gRendering{false};
+bool gBroken = false;       // a preview step failed: no preview for the rest of the session
+int gTracedGeneration = -1;  // first upload of a result is recorded for crash recovery
+
+void Disable(char const* what) {
+  gBroken = true;
+  gTicking = false;
+  gModels.reset();
+  Log.error("preview disabled for this session: {}", what);
+  DebugLog::Line("preview", std::string("disabled for this session: ") + what);
+  try {
+    if (gImage) gImage->get_gameObject()->SetActive(false);
+  } catch (...) {
+  }
+}
 
 void EnsureTexture() {
   if (gTexture && gSprite) return;
   auto* tex = UnityEngine::Texture2D::New_ctor(kSize, kSize, UnityEngine::TextureFormat::RGBA32, false);
+  // Keep Unity's asset cleanup (song start, menu changes) from destroying them.
+  tex->set_hideFlags(UnityEngine::HideFlags::DontUnloadUnusedAsset);
   gTexture = tex;
-  gSprite = UnityEngine::Sprite::Create(tex, UnityEngine::Rect(0, 0, kSize, kSize), UnityEngine::Vector2(0.5f, 0.5f),
-                                        100.0f)
-                .unsafePtr();
+  auto sprite = UnityEngine::Sprite::Create(tex, UnityEngine::Rect(0, 0, kSize, kSize), UnityEngine::Vector2(0.5f, 0.5f),
+                                            100.0f);
+  if (sprite) sprite->set_hideFlags(UnityEngine::HideFlags::DontUnloadUnusedAsset);
+  gSprite = sprite.unsafePtr();
 }
 
 void Upload(std::vector<uint8_t> const& rgba) {
+  if (rgba.size() != static_cast<size_t>(kSize) * kSize * 4) return;  // LoadRawTextureData throws on a size mismatch
   EnsureTexture();
+  if (!gTexture || !gSprite) return;
   auto data = ArrayW<uint8_t>(static_cast<il2cpp_array_size_t>(rgba.size()));
   std::memcpy(data.begin(), rgba.data(), rgba.size());
   gTexture->LoadRawTextureData(data);
   gTexture->Apply();
-  if (gImage != nullptr) {
+  if (gImage) {
     gImage->set_sprite(gSprite.ptr());
     gImage->get_gameObject()->SetActive(true);
   }
 }
 
 void Tick() {
-  if (!gVisible || !gModels) {
+  if (gBroken || !gVisible || !gModels) {
     gTicking = false;
     return;
   }
@@ -72,8 +97,19 @@ void Tick() {
     {
       std::lock_guard lock(gMutex);
       if (gPendingGeneration == gGeneration && !gPending.empty()) {
+        // The first frame of each result is traced, so a crash here turns the
+        // preview off on the next launch (Controller::RecoverFromPreviousCrash).
+        bool const first = gTracedGeneration != gGeneration;
+        if (first) {
+          Trace::Begin("preview");
+          Trace::Step("preview first frame");
+        }
         Upload(gPending);
         gPending.clear();
+        if (first) {
+          gTracedGeneration = gGeneration;
+          Trace::End();
+        }
       }
     }
     auto now = Clock::now();
@@ -89,7 +125,12 @@ void Tick() {
         view.size = kSize;
         view.yawDegrees = yaw;
         view.maxTriangles = 40000;
-        auto img = vtr::render::Draw(*models, view);
+        std::vector<uint8_t> img;
+        try {
+          img = vtr::render::Draw(*models, view);
+        } catch (...) {
+          img.clear();
+        }
         {
           std::lock_guard lock(gMutex);
           gPending = std::move(img);
@@ -99,15 +140,18 @@ void Tick() {
       }).detach();
     }
   } catch (std::exception const& e) {
-    Log.error("preview: {}", e.what());
-    gTicking = false;
+    Disable(e.what());
+    return;
+  } catch (...) {
+    // il2cpp exceptions (a destroyed Unity object) are not std::exceptions.
+    Disable("Unity error");
     return;
   }
   BSML::MainThreadScheduler::Schedule(Tick);
 }
 
 void StartTicking() {
-  if (gTicking || !gVisible || !gModels) return;
+  if (gBroken || gTicking || !gVisible || !gModels) return;
   gTicking = true;
   gLastFrame = Clock::now() - std::chrono::seconds(1);
   BSML::MainThreadScheduler::Schedule(Tick);
@@ -117,12 +161,15 @@ void StartTicking() {
 
 void Attach(HMUI::ImageView* image) {
   gImage = image;
-  if (gImage != nullptr) gImage->get_gameObject()->SetActive(false);
+  try {
+    if (gImage) gImage->get_gameObject()->SetActive(false);
+  } catch (...) {
+  }
 }
 
 void Show(std::vector<vtr::PreviewModel> const& models) {
   gGeneration++;
-  if (models.empty()) {
+  if (gBroken || models.empty()) {
     Clear();
     return;
   }
@@ -133,7 +180,10 @@ void Show(std::vector<vtr::PreviewModel> const& models) {
 void Clear() {
   gGeneration++;
   gModels.reset();
-  if (gImage != nullptr) gImage->get_gameObject()->SetActive(false);
+  try {
+    if (gImage) gImage->get_gameObject()->SetActive(false);
+  } catch (...) {
+  }
 }
 
 void SetVisible(bool visible) {
