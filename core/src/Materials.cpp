@@ -106,6 +106,22 @@ Mapping Map(MaterialInfo const& m, Report& report, std::string const& subject) {
         break;
       }
     }
+    // Otherwise the shader's own main colour property (Friends' cel shader
+    // declares "_Colorrr"), skipping ones that are clearly not the base colour.
+    if (!fixed)
+      for (auto const& [n, c] : m.colors) {
+        std::string l;
+        for (char ch : n) l.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(ch))));
+        if (l.find("colo") == std::string::npos && l.find("tint") == std::string::npos) continue;
+        bool other = false;
+        for (char const* skip : {"emiss", "shade", "shadow", "rim", "outline", "fog", "spec", "glow", "decal", "ambient",
+                                 "edge", "fresnel", "reflect", "highlight", "2nd", "1st", "secondary", "alt", "back"})
+          other |= l.find(skip) != std::string::npos;
+        if (other) continue;
+        fixed = c;
+        from = n;
+        break;
+      }
     // A shader with no colour or texture property draws one colour baked
     // into its code; its name is the only hint ("Unlit Black").
     std::optional<Color> named;
@@ -126,10 +142,18 @@ Mapping Map(MaterialInfo const& m, Report& report, std::string const& subject) {
       else if (hasWord(shaderName, "white") || (shaderName.empty() && hasWord(m.name, "white"))) named = Color{1, 1, 1, 1};
     }
     out.fixedColor = fixed.value_or(named.value_or(Color{1, 1, 1, 1}));
-    prop("color", fixed ? PropertyStatus::Converted : PropertyStatus::Approximated,
-         fixed   ? "fixed colour " + ToHex(*fixed) + " from " + from + " (the material has no _Color, so Vivify does not tint it)"
-         : named ? "no colour property; the shader name says " + ToHex(*named) + ", so that colour is used"
-                 : "no colour property: kept white so the texture shows unchanged");
+    if (!fixed && !named && !hasTexture) {
+      // Nothing says what colour it is (the shader computes it): a white model
+      // is never what the map shows, so follow the game's colour instead.
+      out.followsSaberColor = true;
+      prop("color", PropertyStatus::Approximated,
+           "no colour or texture to go by (the shader computes its look): follows the game's colour");
+    } else {
+      prop("color", fixed ? PropertyStatus::Converted : PropertyStatus::Approximated,
+           fixed   ? "fixed colour " + ToHex(*fixed) + " from " + from + " (the material has no _Color, so Vivify does not tint it)"
+           : named ? "no colour property; the shader name says " + ToHex(*named) + ", so that colour is used"
+                   : "no colour property: kept white so the texture shows unchanged");
+    }
   }
   if (auto it = m.colors.find("_EmissionColor"); it != m.colors.end()) {
     Color e = it->second;

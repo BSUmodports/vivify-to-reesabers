@@ -517,8 +517,16 @@ void ApplyMaterial(json::Value& module, materials::Mapping const& map, MaterialT
   // force the material's own colour: Multiply by white keeps base colour.
   auto* co = cfg->FindMut("ColorOverride");
   if (map.followsSaberColor) {
+    // Exactly what ReeSabers' own exported presets carry on every layer that
+    // takes the game colour: no forced override, source 0. (Community tools
+    // disagree on what the source numbers mean; in game, VTR's earlier
+    // source 1/2 settings left note layers white.)
     cfg->Set("ForceColorOverride", false);
-    co->Set("colorSource", 1);  // Game Saber Color
+    co->Set("type", 0);
+    co->Set("hue", 0.0);
+    co->Set("saturation", 1.0);
+    co->Set("value", 1.0);
+    co->Set("colorSource", 0);
   } else {
     cfg->Set("ForceColorOverride", true);
     co->Set("type", 0);  // Multiply

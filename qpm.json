@@ -6,7 +6,7 @@
   "info": {
     "name": "VTR",
     "id": "vtr",
-    "version": "0.2.3",
+    "version": "0.2.4",
     "url": "https://github.com/trail-b1az3r/vivify-to-reesabers",
     "additionalData": {
       "overrideSoName": "libvtr.so",

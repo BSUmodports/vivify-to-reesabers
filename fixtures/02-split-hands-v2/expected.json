@@ -4,7 +4,7 @@
   "packages": [
     {
       "file": "VTR_Split_Hands_L.reesaber",
-      "presetSha256": "b4f4c286e336179e4815708060aa9ba32d11b1a7715fe10cfd78bb6ae8125867",
+      "presetSha256": "e7f6d8ec770dcf71908ed0ca6e9c149350616ffd62f05a8b62f3f89cd84fea8d",
       "geometry": [
         {
           "name": "geometry/left-0.glb",
@@ -18,7 +18,7 @@
     },
     {
       "file": "VTR_Split_Hands_R.reesaber",
-      "presetSha256": "75bc13c450d54df0d19d85be1d3e555553b59dcc4730d19b0458747b10755686",
+      "presetSha256": "108eb9eb8669fb3381c25c5f0a3e30443f2d383cf682b8bbad55f956fa879a6d",
       "geometry": [
         {
           "name": "geometry/right-0.glb",

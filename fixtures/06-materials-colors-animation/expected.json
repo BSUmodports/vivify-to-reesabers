@@ -4,7 +4,7 @@
   "packages": [
     {
       "file": "VTR_Materials_And_Motion.reesaber",
-      "presetSha256": "c2aac3fc3d613caf97f3611da96a61be02b91a5b229f54f72b8beb285728f73a",
+      "presetSha256": "cd991867590f5546dfc9254a3aaf8e4cd3d835a4567d62cd97137fa661dac094",
       "geometry": [
         {
           "name": "geometry/saber-0.glb",

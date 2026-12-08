@@ -4,7 +4,7 @@
   "packages": [
     {
       "file": "VTR_Partial_R.reesaber",
-      "presetSha256": "67f803981f57b5ce3dd38b36445e082bb9e192fb323164d78433a408793bdb05",
+      "presetSha256": "afba9c8d2523b9f736e344f1e382066b409fa54ad7b241b2c6cf675f5a8e42b0",
       "geometry": [
         {
           "name": "geometry/right-0.glb",
@@ -40,8 +40,8 @@
       {
         "hand": "right",
         "material": "Body",
-        "followsSaberColor": false,
-        "fixedColor": "#ffffffff",
+        "followsSaberColor": true,
+        "fixedColor": null,
         "materialColor": null
       }
     ],
