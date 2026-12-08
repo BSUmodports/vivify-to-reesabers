@@ -1057,7 +1057,8 @@ TEST(MaterialMapping) {
   json::Value saber = reesabers::CustomModelModule("Metal", "y.glb");
   reesabers::ApplyMaterial(saber, m, {});
   CHECK(!saber.Find("Config")->Find("ForceColorOverride")->AsBool());
-  CHECK(saber.Find("Config")->Find("ColorOverride")->GetNumber("colorSource") == 1.0);
+  // Game colour: as ReeSabers' own exports (unforced, source 0).
+  CHECK(saber.Find("Config")->Find("ColorOverride")->GetNumber("colorSource") == 0.0);
 }
 
 // --------------------------------------------------------------------------- 0.1.0 animation
@@ -1465,10 +1466,10 @@ TEST(NotesBecomeReeSabersNoteAndBombPresets) {
   // Body (kept, empty), arrow + dot (no dot prefab: Vivify shows the arrow one), chain link + tail.
   CHECK((types == std::set<int>{7, 8, 9, 11, 13}));
   CHECK(r.packages[1].preset.Find("RootSettings")->GetNumber("Type") == 12.0);
-  // Note parts follow the note colour, not the saber colour.
+  // Note parts follow the game (note) colour the way ReeSabers' exports do: no forced source.
   std::string text = json::Write(notes);
-  CHECK(text.find("\"colorSource\":2") != std::string::npos || text.find("\"colorSource\": 2") != std::string::npos);
-  CHECK(text.find("\"colorSource\":1") == std::string::npos && text.find("\"colorSource\": 1") == std::string::npos);
+  for (char const* bad : {"\"colorSource\":1", "\"colorSource\": 1", "\"colorSource\":2", "\"colorSource\": 2"})
+    CHECK(text.find(bad) == std::string::npos);
   // Nothing to convert.
   CHECK(ConvertNotes(map, NotesSource{}, {}).status == ConversionStatus::Failed);
   // The validator refuses a saber root inside a notes preset.

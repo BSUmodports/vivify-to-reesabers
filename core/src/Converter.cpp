@@ -71,7 +71,7 @@ void OrientSaber(reesabers::Package& pkg, index::Vec3 rotation, Report& report) 
   report.Property("model", "orientation", PropertyStatus::Approximated,
                   "turned (" + std::to_string(static_cast<int>(rotation.x)) + ", " +
                       std::to_string(static_cast<int>(rotation.y)) + ", " + std::to_string(static_cast<int>(rotation.z)) +
-                      ") degrees so it stands the right way up in ReeSabers (change in Export Settings)");
+                      ") degrees so it stands the right way up in ReeSabers (\"Flip saber\" in Export Settings)");
 }
 
 }  // namespace
@@ -503,20 +503,9 @@ namespace {
 // saber part follows the saber's (1): Vivify-Quest tints note prefabs' _Color
 // with the note colour.
 void UseNoteColour(json::Value& module) {
-  if (auto* cfg = module.FindMut("Config"))
-    if (auto* co = cfg->FindMut("ColorOverride"))
-      if (co->GetNumber("colorSource").value_or(0) == 1) {
-        // On a note an unforced source is not applied (layers came out white
-        // in game), so force it: multiply the white base by the note colour.
-        co->Set("colorSource", 2);
-        co->Set("type", 0);
-        co->Set("hue", 0.0);
-        co->Set("saturation", 1.0);
-        co->Set("value", 1.0);
-        cfg->Set("ForceColorOverride", true);
-      }
-  if (auto* kids = module.FindMut("Children"))
-    for (auto& k : kids->MutArray()) UseNoteColour(k);
+  // Layers that follow the game colour already carry ReeSabers' default
+  // (unforced, source 0), which in a notes preset is the note colour.
+  (void)module;
 }
 }  // namespace
 

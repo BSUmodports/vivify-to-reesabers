@@ -25,6 +25,8 @@
 
 #include "vtr/BundleSaber.hpp"
 #include "vtr/Converter.hpp"
+#include "vtr/Glb.hpp"
+#include "vtr/ReeSabers.hpp"
 #include "vtr/Json.hpp"
 #include "vtr/MapIndex.hpp"
 #include "vtr/Paths.hpp"
@@ -242,7 +244,99 @@ int Extract(std::string const& folder, std::string const& out) {
   return rc;
 }
 
+// Writes two presets for working out ReeSabers' colour settings in game: a
+// saber and a notes preset carrying eight small cubes, each with a different
+// ColorOverride. The cube numbering (1 = nearest the hilt / top-left) is in
+// each cube's module name.
+int ColorTest(std::string const& out) {
+  vtr::MeshData cube;
+  cube.name = "cube";
+  float const h = 0.5f;
+  struct Face { float n[3]; float u[3]; float v[3]; };
+  Face const faces[] = {{{0, 0, 1}, {-1, 0, 0}, {0, 1, 0}}, {{0, 0, -1}, {1, 0, 0}, {0, 1, 0}},
+                        {{1, 0, 0}, {0, 0, 1}, {0, 1, 0}},  {{-1, 0, 0}, {0, 0, -1}, {0, 1, 0}},
+                        {{0, 1, 0}, {1, 0, 0}, {0, 0, 1}},  {{0, -1, 0}, {1, 0, 0}, {0, 0, -1}}};
+  std::vector<uint32_t> tris;
+  for (auto const& f : faces) {
+    uint32_t base = static_cast<uint32_t>(cube.positions.size() / 3);
+    for (int k = 0; k < 4; k++) {
+      float su = (k == 1 || k == 2) ? 1.0f : -1.0f, sv = (k >= 2) ? 1.0f : -1.0f;
+      for (int a = 0; a < 3; a++) cube.positions.push_back(h * (f.n[a] + su * f.u[a] + sv * f.v[a]));
+      for (int a = 0; a < 3; a++) cube.normals.push_back(f.n[a]);
+      cube.uv0.push_back(su > 0 ? 1.0f : 0.0f);
+      cube.uv0.push_back(sv > 0 ? 1.0f : 0.0f);
+    }
+    tris.insert(tris.end(), {base, base + 2, base + 1, base, base + 3, base + 2});
+  }
+  cube.submeshes.push_back(tris);
+  std::string glb = vtr::glb::Write({{&cube, 0, vtr::Color{1, 1, 1, 1}, "Cube"}}, "Cube");
+  struct Variant {
+    char const* label;
+    bool force;
+    int type, source;
+    float hue, sat, val;
+    vtr::Color base;
+  };
+  Variant const variants[] = {
+      {"1 default (no force, source 0)", false, 0, 0, 0, 1, 1, {1, 1, 1, 0}},
+      {"2 no force, source 1", false, 0, 1, 0, 1, 1, {1, 1, 1, 0}},
+      {"3 no force, source 2", false, 0, 2, 0, 1, 1, {1, 1, 1, 0}},
+      {"4 force multiply, source 1", true, 0, 1, 0, 1, 1, {1, 1, 1, 0}},
+      {"5 force multiply, source 2", true, 0, 2, 0, 1, 1, {1, 1, 1, 0}},
+      {"6 force multiply, source 3", true, 0, 3, 0, 1, 1, {1, 1, 1, 0}},
+      {"7 force custom white x green base", true, 0, 0, 0, 0, 1, {0, 1, 0, 0}},
+      {"8 no force, source 0, green base", false, 0, 0, 0, 1, 1, {0, 1, 0, 0}},
+  };
+  std::filesystem::create_directories(out);
+  for (int kind = 0; kind < 2; kind++) {
+    bool const notes = kind == 1;
+    auto pkg = vtr::reesabers::NewPackage(notes ? "VTR Colour Test (Notes)" : "VTR Colour Test (Saber)",
+                                          notes ? "VTR Colour Test Notes" : "VTR Colour Test Saber",
+                                          "VTR colour test: eight cubes with different colour settings.",
+                                          notes ? vtr::reesabers::kRootNotes : vtr::reesabers::kRootSaber);
+    pkg.geometry.push_back({"geometry/cube.glb", glb});
+    for (int i = 0; i < 8; i++) {
+      auto const& v = variants[i];
+      auto m = vtr::reesabers::CustomModelModule(v.label, "cube.glb");
+      auto* cfg = m.FindMut("Config");
+      cfg->FindMut("MeshSettings")->Set("scale", notes ? 0.1 : 0.06);
+      // Saber: a row along the blade, 1 nearest the hilt. Notes: two rows of
+      // four across the note's face, 1 top-left.
+      auto* pos = cfg->FindMut("LocalTransform")->FindMut("Position");
+      if (notes) {
+        pos->Set("x", -0.18 + 0.12 * (i % 4));
+        pos->Set("y", i < 4 ? 0.08 : -0.08);
+        pos->Set("z", -0.3);
+      } else {
+        pos->Set("z", 0.1 + 0.11 * i);
+      }
+      auto* mat = cfg->FindMut("MaterialSettings");
+      vtr::json::Value col = vtr::json::Value::MakeObject();
+      col.Set("r", v.base.r);
+      col.Set("g", v.base.g);
+      col.Set("b", v.base.b);
+      col.Set("a", v.base.a);
+      mat->Set("color", std::move(col));
+      cfg->Set("ForceColorOverride", v.force);
+      auto* co = cfg->FindMut("ColorOverride");
+      co->Set("type", v.type);
+      co->Set("colorSource", v.source);
+      co->Set("hue", v.hue);
+      co->Set("saturation", v.sat);
+      co->Set("value", v.val);
+      vtr::reesabers::AddModule(pkg, notes ? vtr::reesabers::kRootNoteArrow : vtr::reesabers::kRootSaber, std::move(m));
+    }
+    pkg.Finish();
+    auto check = vtr::reesabers::Validate(pkg.bytes);
+    std::string error;
+    vtr::paths::WriteFileAtomic(std::filesystem::path(out) / pkg.fileName, pkg.bytes, error);
+    std::cout << pkg.fileName << (check.ok ? " valid" : " INVALID: " + check.error) << "\n";
+  }
+  return 0;
+}
+
 int main(int argc, char** argv) {
+  if (argc == 3 && std::string(argv[1]) == "colortest") return ColorTest(argv[2]);
   if (argc == 4 && std::string(argv[1]) == "extract") return Extract(argv[2], argv[3]);
   if (argc >= 3 && std::string(argv[1]) == "run") return Run(argv[2], argc >= 4 && std::string(argv[3]) == "--update");
   if (argc == 4 && std::string(argv[1]) == "compare") return Compare(argv[2], argv[3]);

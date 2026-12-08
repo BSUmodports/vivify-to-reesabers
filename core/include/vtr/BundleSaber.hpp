@@ -27,7 +27,7 @@ struct BundleExtractOptions {
   bool relayTrailTextures = true;
   // Then this many quarter turns counter-clockwise. 1: what players found
   // right in game with 0.2.0's textures (the saber edge was a quarter turn off).
-  int trailTextureTurns = 1;
+  int trailTextureTurns = 3;
   // Then mirrored left-right (X) and/or top-bottom (Y), set in game.
   bool trailMirrorX = false, trailMirrorY = false;
   // Model (saber and note) textures: mirrored left-right / top-bottom.

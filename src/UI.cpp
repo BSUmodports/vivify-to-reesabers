@@ -338,13 +338,13 @@ void LeftViewController::DidActivate(bool firstActivation, bool, bool) {
     }));
 
     Text(parent, "Export Settings", 5, true, W);
-    BSML::Lite::AddHoverHint(row(BSML::Lite::CreateToggle(parent, "Turn saber 180\u00b0 (Z)", config.turnSaber,
+    BSML::Lite::AddHoverHint(row(BSML::Lite::CreateToggle(parent, "Flip saber", config.turnSaber,
                                                           [](bool v) {
                                                             Config::Get().turnSaber = v;
                                                             Config::Get().Save();
                                                           })),
-                             "Converted models showed upside down in ReeSabers. On: the saber is turned 180 degrees "
-                             "around its blade, as players did by hand. Turn off if it is upside down now.");
+                             "Converted models showed upside down in ReeSabers. On: the saber is flipped (turned 180 "
+                             "degrees around X), as found in game. Turn off if it is upside down now.");
     BSML::Lite::AddHoverHint(row(BSML::Lite::CreateToggle(parent, "Re-lay trail texture", config.relayTrailTextures,
                                                           [](bool v) {
                                                             Config::Get().relayTrailTextures = v;
