@@ -1517,3 +1517,16 @@ TEST(TextureMirror) {
   png::Mirror(both, 2, 2, true, true);
   CHECK(both[0] == 4 && both[12] == 1);
 }
+
+TEST(PreviewRendererSurvivesBadMeshes) {
+  PreviewModel m;
+  m.mesh.positions = {0, 0, 0, 1, 0, 0, 0, 0, 1, std::nanf(""), 0, 0};  // faces the preview camera
+  m.mesh.submeshes = {{0, 1, 2, 0, 1, 99, 0, 1, 3}};  // a good triangle, an out-of-range index, a NaN vertex
+  render::View view;
+  view.size = 32;
+  auto img = render::Draw({m}, view);
+  CHECK(img.size() == 32u * 32u * 4u);
+  bool drew = false;
+  for (size_t i = 3; i < img.size(); i += 4) drew |= img[i] != 0;
+  CHECK(drew);
+}

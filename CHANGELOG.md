@@ -4,6 +4,11 @@
 
 ---
 
+## v0.2.5 - unreleased
+
+* Fixed (needs re-testing): the 3D preview crashing the game when a conversion finished. The preview kept a plain pointer to its image; when Unity destroyed or rebuilt it, the next frame used the dead object and the Unity error was not caught. The preview now checks the image is alive, catches every error (and then just turns itself off for the session instead of crashing), checks each frame's size before uploading it, keeps its texture from being unloaded by the game, and its renderer skips broken triangles
+* Changed: the first preview frame of each conversion is recorded in the crash trace, so if it ever crashes the game again, VTR turns the preview off on the next start and says so
+
 ## v0.2.4 - unreleased
 
 * Fixed (needs re-testing): white notes and white saber models. Parts that follow the game colour now carry exactly what ReeSabers' own exported presets carry (no forced colour, colour source 0); VTR's earlier "saber colour" / "note colour" source numbers, taken from community tools, left layers white in game
